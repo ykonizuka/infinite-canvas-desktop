@@ -208,9 +208,9 @@ async function main() {
         const put = await api("/api/channels", { method: "PUT", headers: { "content-type": "application/json", "x-canvas-client-id": CLIENT }, body: JSON.stringify({ channels, clientId: CLIENT }) });
         if (!put.ok) throw new Error("PUT /api/channels failed HTTP " + put.status);
         if (binding.customScripts.length) {
-            const scriptState = JSON.stringify({ state: { scripts: binding.customScripts, removedBuiltinIds: [], pluginScripts: [] }, version: 1 });
-            const sp = await putJson(`/api/storage/state/${encodeURIComponent("infinite-canvas:call_scripts")}`, scriptState);
-            if (!sp.ok) throw new Error("PUT /api/storage/state/infinite-canvas:call_scripts failed HTTP " + sp.status);
+            const scriptState = { state: { scripts: binding.customScripts, removedBuiltinIds: [], pluginScripts: [] }, version: 1 };
+            const sp = await putJson("/api/storage/scripts/state", scriptState);
+            if (!sp.ok) throw new Error("PUT /api/storage/scripts/state failed HTTP " + sp.status);
         }
         const got = await api("/api/channels");
         const list = got.body?.channels || [];
