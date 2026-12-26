@@ -1,0 +1,35 @@
+electronDist: node_modules/electron/dist
+appId: com.infinitecanvas.desktop
+productName: InfiniteCanvas
+copyright: Infinite Canvas Desktop M1a local acceptance build
+asar: false
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+  - resources/core/**/*
+  - resources/services/**/*
+  - resources/seed/**/*
+  - resources/tools/**/*
+extraMetadata:
+  main: dist/main/main.js
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  signAndEditExecutable: false
+  artifactName: InfiniteCanvas-Setup-${version}-x64.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  runAfterFinish: false
+  deleteAppDataOnUninstall: false
+  shortcutName: 无限画布
+  uninstallDisplayName: 无限画布
+  artifactName: InfiniteCanvas-Setup-${version}-x64.${ext}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+artifacts/
+.work/
+build/
+vendor/
+resources/core/
+resources/services/
+resources/seed/
+resources/tools/
+seed/
+release/
+snapshots/
+*.log

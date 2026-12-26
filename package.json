@@ -1,0 +1,37 @@
+{
+  "name": "infinite-canvas-desktop",
+  "version": "0.1.0-m1a",
+  "private": true,
+  "description": "无限画布 Windows 桌面版 — M1a 垂直切片（Electron + local data service）",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.adapters.json --noEmit",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:adapters": "tsc -p tsconfig.adapters.json --noEmit",
+    "build": "pnpm run build:main && pnpm run build:adapters",
+    "build:core": "node scripts/build-core.cjs",
+    "verify:offline-assets": "node scripts/verify-offline-assets.cjs",
+    "test:unit": "node --test --test-concurrency=1 tests/unit/*.test.cjs tests/integration/*.test.cjs",
+    "test:e2e": "node tests/e2e/m1a-smoke.cjs",
+    "accept:install": "node scripts/accept-install.cjs",
+    "accept:cache-loss": "node tests/e2e/m1a-smoke.cjs",
+    "accept:single-instance": "node scripts/accept-single-instance.cjs",
+    "verify:dataset": "node scripts/verify-dataset.cjs",
+    "secret-scan": "node scripts/secret-scan.cjs",
+    "test:fault": "node scripts/not-implemented.cjs fault-injection-300",
+    "build:dpapi-helper": "node scripts/build-dpapi-helper.cjs",
+    "bundle:seed": "node scripts/encrypt-seed.cjs",
+    "package:installer": "node scripts/package-installer.cjs",
+    "build:installer": "pnpm run build && pnpm run build:dpapi-helper && pnpm run bundle:seed && pnpm run package:installer",
+    "import:exports": "node scripts/import-exports.cjs",
+    "bundle:services": "node scripts/bundle-services.cjs",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "electron": "40.10.6",
+    "electron-builder": "26.0.12",
+    "playwright-core": "1.56.1",
+    "typescript": "5.9.3"
+  }
+}
