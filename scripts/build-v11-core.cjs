@@ -13,6 +13,8 @@ function arg(name, fallback) { const i = args.indexOf(name); if (i >= 0) return 
 const TAG = arg("--tag", "v1.1.0"), VERSION = arg("--version", TAG), COMMIT = arg("--commit", ""), SOURCE = path.resolve(arg("--source-dir", "")), OUT = path.resolve(arg("--out", path.join(process.cwd(), "candidate-v11")));
 const WORK = path.resolve(arg("--work", path.join(path.dirname(OUT), "work-v11")));
 const REUSE_WORK = args.includes("--reuse-work");
+const REINSTALL = args.includes("--reinstall");
+const REBUILD_CLI = args.includes("--rebuild-cli");
 const log = (...a) => console.log("[build-v11]", ...a);
 if (!SOURCE || !fs.existsSync(path.join(SOURCE, "apps", "cli", "package.json")) || !fs.existsSync(path.join(SOURCE, "packages", "server", "package.json"))) { console.error("[build-v11] source-dir is not a v1.1 monorepo snapshot"); process.exit(2); }
 const WORK_SOURCE = path.join(WORK, "source");
@@ -51,12 +53,12 @@ function run(cmd, cmdArgs, cwd, logFile, timeout = 20 * 60 * 1000) {
     }
     return r;
 }
-if (!(REUSE_WORK && fs.existsSync(path.join(WORK_SOURCE, "node_modules")))) {
+if (!(REUSE_WORK && fs.existsSync(path.join(WORK_SOURCE, "node_modules")) && !REINSTALL)) {
     log("installing workspace dependencies (frozen lockfile, lifecycle scripts skipped)");
     run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], WORK_SOURCE, path.join(WORK, "pnpm-install.log"));
 } else { log("reusing installed workspace dependencies"); }
 const cliDist = path.join(WORK_SOURCE, "apps", "cli", "dist");
-if (!(REUSE_WORK && fs.existsSync(path.join(cliDist, "index.js")))) {
+if (!(REUSE_WORK && fs.existsSync(path.join(cliDist, "index.js")) && !REBUILD_CLI)) {
     log("building @basketikun/infinite-canvas CLI+UI");
     run("pnpm", ["--filter", "@basketikun/infinite-canvas", "build"], WORK_SOURCE, path.join(WORK, "cli-build.log"));
 } else { log("reusing built CLI+UI artifacts"); }
