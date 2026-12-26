@@ -18,6 +18,7 @@ const STAGE = path.join(ROOT, "public-staging");
 const OUT = path.join(ROOT, "dist-release");
 const ARCHIVE = `InfiniteCanvas-${VERSION}-x64-payload.zip`;
 const INSTALLER = `InfiniteCanvas-Setup-Online-${VERSION}.exe`;
+const OFFLINE = `InfiniteCanvas-Setup-Offline-${VERSION}-x64.exe`;
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 function run(cmd, args, opts = {}) { const r = spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", stdio: opts.stdio || "pipe", windowsHide: true, ...opts }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed (${r.status}): ${String(r.stderr || r.stdout || r.error || "").slice(-1200)}`); return r; }
 function stage() {
@@ -28,11 +29,16 @@ function stage() {
     fs.cpSync(path.join(ROOT, "resources", "updater"), path.join(STAGE, "resources", "updater"), { recursive: true });
     fs.mkdirSync(path.join(STAGE, "resources", "tools"), { recursive: true });
     fs.copyFileSync(path.join(ROOT, "resources", "tools", "dpapi-helper.exe"), path.join(STAGE, "resources", "tools", "dpapi-helper.exe"));
+    const commit = (() => { try { return require("node:child_process").execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim(); } catch { return "unknown"; } })();
+    const runtimeBundleSha = sha256(path.join(RUNTIME, "cli", "dist", "index.js"));
     fs.writeFileSync(path.join(STAGE, "README-PUBLIC.txt"), [
         `Infinite Canvas Desktop ${VERSION} (public clean build)`, "",
+        `Source commit: ${commit}`,
+        `Bundled hardened v1.1.0 runtime bundle SHA-256: ${runtimeBundleSha} (core/cli/dist/index.js)`,
         "Bundled prebuilt v1.1.0 local runtime: resources/core (runtime: local-v11, no npm/pnpm required for fresh install).",
         "No seed/, resources/seed, channels, personal encrypted config, old project data, logs, cookies or profiles are included.", "",
-        "Install with the tiny online installer (downloads the payload from the GitHub Release) or extract the payload zip and run InfiniteCanvas.exe.",
+        "Install with the tiny online installer (downloads the payload from the GitHub Release), run the full offline NSIS installer,",
+        "or extract the payload zip and run InfiniteCanvas.exe. Third-party licenses: LICENSE.electron.txt and LICENSES.chromium.html beside the executable.",
         "Public release assets are generated under dist-release/.", "",
     ].join("\r\n"), "utf8");
 }
@@ -40,7 +46,7 @@ function build() {
     fs.rmSync(path.join(ROOT, "release-public"), { recursive: true, force: true });
     const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false", ELECTRON_BUILDER_BINARIES_MIRROR: process.env.ELECTRON_BUILDER_BINARIES_MIRROR || "https://npmmirror.com/mirrors/electron-builder-binaries/" }; delete env.ELECTRON_RUN_AS_NODE;
     const builder = path.join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "electron-builder.CMD" : "electron-builder");
-    run(builder, ["--win", "dir", "--x64", "--config", "electron-builder-public.yml"], { env, shell: process.platform === "win32", stdio: "inherit" });
+    run(builder, ["--win", "--x64", "--config", "electron-builder-public.yml"], { env, shell: process.platform === "win32", stdio: "inherit" });
 }
 function packageAll() {
     const unpacked = path.join(ROOT, "release-public", "win-unpacked");
@@ -53,6 +59,9 @@ function packageAll() {
     const zip = path.join(OUT, ARCHIVE);
     run("powershell", ["-NoProfile", "-Command", `Compress-Archive -Path '${unpacked.replace(/'/g, "''")}\\*' -DestinationPath '${zip.replace(/'/g, "''")}' -CompressionLevel Optimal -Force`], { timeout: 600000 });
     const payloadSha = sha256(zip);
+    const offlineSource = path.join(ROOT, "release-public", OFFLINE);
+    if (!fs.existsSync(offlineSource)) throw new Error("offline public NSIS installer missing: " + OFFLINE);
+    fs.copyFileSync(offlineSource, path.join(OUT, OFFLINE));
     const installerCs = fs.readFileSync(path.join(ROOT, "scripts", "online-installer", "InfiniteCanvasOnlineInstaller.cs"), "utf8").replace("__PAYLOAD_SHA256__", payloadSha);
     const tempCs = path.join(ROOT, ".work", "online-installer-build.cs"); fs.writeFileSync(tempCs, installerCs, "utf8");
     const csc = ["C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe", "C:/Windows/Microsoft.NET/Framework/v4.0.30319/csc.exe"].find((p) => fs.existsSync(p)); if (!csc) throw new Error("csc.exe not found");
@@ -62,8 +71,9 @@ function packageAll() {
     const runtimeZip = path.join(OUT, "InfiniteCanvas-v1.1.0-runtime-x64.zip");
     run("powershell", ["-NoProfile", "-Command", `Compress-Archive -Path '${RUNTIME.replace(/'/g, "''")}\\*' -DestinationPath '${runtimeZip.replace(/'/g, "''")}' -CompressionLevel Optimal -Force`], { timeout: 300000 });
     const base = `https://github.com/ykonizuka/infinite-canvas-desktop/releases/download/v${VERSION}/`;
-    const assets = [{ name: INSTALLER, role: "tiny online installer (downloads payload, SHA-256 verifies, extracts, shortcuts)", url: base + INSTALLER }, { name: ARCHIVE, role: "public clean app payload (Electron + prebuilt hardened v1.1 runtime + updater; no personal data)", url: base + ARCHIVE }, { name: path.basename(runtimeZip), role: "optional prebuilt hardened v1.1 runtime archive", url: base + path.basename(runtimeZip) }].map((a) => { const file = path.join(OUT, a.name); return { ...a, path: `dist-release/${a.name}`, bytes: fs.statSync(file).size, sha256: sha256(file) }; });
-    const manifest = { version: VERSION, releaseTag: `v${VERSION}`, repository: "ykonizuka/infinite-canvas-desktop", defaultInstallerDownloadUrl: base + ARCHIVE, assets, publicPayloadChecks: { forbiddenPathsChecked: forbidden, personalSeedIncluded: false, oldV020CoreIncluded: false, oldCanvasAgentOrProxyIncluded: false, bundledHardenedV11CoreVersion: "v1.1.0", bundledRuntimeManifest: JSON.parse(fs.readFileSync(path.join(RUNTIME, "core.json"), "utf8")), runtimeInstallMode: "resources/core is bundled (runtime local-v11); fresh install launches v1.1 with an empty workspace, no network build needed" }, generatedAt: new Date().toISOString() };
+    const assets = [{ name: INSTALLER, role: "tiny online installer (downloads payload, SHA-256 verifies, extracts, shortcuts)", url: base + INSTALLER }, { name: ARCHIVE, role: "public clean app payload (Electron + prebuilt hardened v1.1 Q-02/Q-03 runtime + updater; no personal data)", url: base + ARCHIVE }, { name: OFFLINE, role: "complete offline NSIS installer of the public clean variant (no personal data)", url: base + OFFLINE }, { name: path.basename(runtimeZip), role: "optional prebuilt hardened v1.1 Q-02/Q-03 runtime archive", url: base + path.basename(runtimeZip) }].map((a) => { const file = path.join(OUT, a.name); return { ...a, path: `dist-release/${a.name}`, bytes: fs.statSync(file).size, sha256: sha256(file) }; });
+    const commit = (() => { try { return require("node:child_process").execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim(); } catch { return "unknown"; } })();
+    const manifest = { version: VERSION, releaseTag: `v${VERSION}`, repository: "ykonizuka/infinite-canvas-desktop", sourceCommit: commit, runtimeBundle: { path: "core/cli/dist/index.js", bytes: fs.statSync(path.join(RUNTIME, "cli", "dist", "index.js")).size, sha256: sha256(path.join(RUNTIME, "cli", "dist", "index.js")) }, updaterV11PatchesSha256: sha256(path.join(STAGE, "resources", "updater", "scripts", "v11-patches.cjs")), defaultInstallerDownloadUrl: base + ARCHIVE, assets, publicPayloadChecks: { forbiddenPathsChecked: forbidden, personalSeedIncluded: false, oldV020CoreIncluded: false, oldCanvasAgentOrProxyIncluded: false, bundledHardenedV11CoreVersion: "v1.1.0", bundledRuntimeManifest: JSON.parse(fs.readFileSync(path.join(RUNTIME, "core.json"), "utf8")), runtimeInstallMode: "resources/core is bundled (runtime local-v11); fresh install launches v1.1 with an empty workspace, no network build needed" }, generatedAt: new Date().toISOString() };
     fs.writeFileSync(path.join(OUT, "release-manifest-0.4.0-m3.json"), JSON.stringify(manifest, null, 2) + "\n");
     console.log(JSON.stringify(manifest, null, 2));
 }

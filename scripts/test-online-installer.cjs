@@ -12,6 +12,7 @@ const VERSION = "0.4.0-m3"; const INSTALL_DIR = path.join(DESKTOP, ".work", "pub
 const payload = path.join(DESKTOP, "dist-release", `InfiniteCanvas-${VERSION}-x64-payload.zip`); const installer = path.join(DESKTOP, "dist-release", `InfiniteCanvas-Setup-Online-${VERSION}.exe`);
 const report = { startedAt: new Date().toISOString(), checks: {}, errors: {} };
 const logFile = path.join(process.env.TEMP || "", `InfiniteCanvas-online-install-${VERSION}.log`);
+function runAsync(cmd, args, env, timeout = 300000) { return new Promise((resolve, reject) => { const c = spawn(cmd, args, { env, windowsHide: true, stdio: "ignore" }); const t = setTimeout(() => { try { c.kill(); } catch { /* ignore */ } reject(new Error("installer process timed out")); }, timeout); c.once("error", (e) => { clearTimeout(t); reject(e); }); c.once("exit", (code) => { clearTimeout(t); resolve({ status: code }); }); }); }
 (async () => {
     fs.rmSync(INSTALL_DIR, { recursive: true, force: true }); fs.rmSync(ROOT, { recursive: true, force: true }); fs.mkdirSync(ROOT, { recursive: true }); try { fs.rmSync(logFile, { force: true }); } catch { /* ignore */ }
     let served = 0; let failNext = 0; const server = http.createServer((req, res) => {
@@ -22,7 +23,7 @@ const logFile = path.join(process.env.TEMP || "", `InfiniteCanvas-online-install
     await new Promise((r) => server.listen(0, "127.0.0.1", r)); const port = server.address().port;
     try {
         const env = { ...process.env, IC_ONLINE_PAYLOAD_URL: `http://127.0.0.1:${port}/${path.basename(payload)}` }; delete env.ELECTRON_RUN_AS_NODE;
-        const inst = spawnSync(installer, ["/silent", `--install-dir=${INSTALL_DIR}`], { env, encoding: "utf8", timeout: 300000, windowsHide: true });
+        const inst = await runAsync(installer, ["/silent", `--install-dir=${INSTALL_DIR}`], env, 300000);
         report.installer = { exitCode: inst.status, downloadRequests: served, installDir: INSTALL_DIR };
         report.logTail = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").slice(-1200) : "";
         report.checks.installerSucceeded = inst.status === 0 && fs.existsSync(path.join(INSTALL_DIR, "InfiniteCanvas.exe")) && fs.existsSync(path.join(INSTALL_DIR, "resources/app/public-staging/resources/core/core.json"));
@@ -54,8 +55,8 @@ const logFile = path.join(process.env.TEMP || "", `InfiniteCanvas-online-install
         await app.close();
         // failure/retry readable error: point to a missing payload; silent installer must fail with a readable log, no crash.
         const badLogBackup = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : ""; try { fs.rmSync(logFile, { force: true }); } catch { /* */ }
-        const badEnv = { ...env, IC_ONLINE_PAYLOAD_URL: `http://127.0.0.1:${port}/does-not-exist.zip` }; const bad = spawnSync(installer, ["/silent", `--install-dir=${path.join(DESKTOP, ".work", "public-install-bad")}`], { env: badEnv, encoding: "utf8", timeout: 60000, windowsHide: true }); const badLog = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : "";
-        report.failurePath = { exitCode: bad.status, readable: /下载失败/.test(badLog) }; report.checks.failurePathReadable = bad.status !== 0 && report.failurePath.readable;
+        const badEnv = { ...env, IC_ONLINE_PAYLOAD_URL: `http://127.0.0.1:${port}/does-not-exist.zip` }; const badRun = await runAsync(installer, ["/silent", `--install-dir=${path.join(DESKTOP, ".work", "public-install-bad")}`], badEnv, 60000); const badLog = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : "";
+        report.failurePath = { exitCode: badRun.status, readable: /下载失败/.test(badLog) }; report.checks.failurePathReadable = badRun.status !== 0 && report.failurePath.readable;
         report.passed = Object.values(report.checks).every(Boolean);
     } finally { server.close(); }
 })().catch((e) => { report.errors.fatal = String(e.stack || e).slice(0, 700); report.passed = false; }).finally(() => { report.finishedAt = new Date().toISOString(); fs.writeFileSync(OUT, JSON.stringify(report, null, 2) + "\n"); console.log(JSON.stringify(report, null, 2)); process.exit(report.passed ? 0 : 1); });

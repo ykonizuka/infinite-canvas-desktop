@@ -10,6 +10,8 @@ for (const name of ["build-core.cjs", "build-v11-core.cjs", "v11-patches.cjs", "
 fs.cpSync(path.join(ROOT, "src", "adapters"), path.join(OUT, "src", "adapters"), { recursive: true });
 const pwSource = fs.realpathSync(path.join(ROOT, "node_modules", "playwright-core"));
 fs.cpSync(pwSource, path.join(OUT, "node_modules", "playwright-core"), { recursive: true, dereference: true });
+// Generated .bin shims contain absolute build-machine paths; public payloads must not embed them.
+(function stripBin(dir) { if (!fs.existsSync(dir)) return; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (e.name === ".bin") fs.rmSync(p, { recursive: true, force: true }); else stripBin(p); } } })(path.join(OUT, "node_modules", "playwright-core"));
 // Bundle the JS CLI of pnpm so update rebuilds do not depend on a globally installed pnpm (worker runs it with Electron-as-node).
 const pnpmSource = process.env.IC_PNPM_SOURCE || path.join(process.env.APPDATA || "", "npm", "node_modules", "pnpm");
 if (!fs.existsSync(path.join(pnpmSource, "bin", "pnpm.cjs"))) throw new Error("pnpm package not found for bundling: " + pnpmSource);

@@ -13,7 +13,19 @@ win:
     - target: dir
       arch:
         - x64
+    - target: nsis
+      arch:
+        - x64
   signAndEditExecutable: false
   electronLanguages:
     - zh-CN
     - en-US
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 无限画布
+  deleteAppDataOnUninstall: false
+  artifactName: InfiniteCanvas-Setup-Offline-${version}-x64.exe
