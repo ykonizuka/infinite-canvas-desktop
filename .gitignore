@@ -15,4 +15,5 @@ release-public/
 public-staging/
 dist-release/
 snapshots/
+docs/灰度测试计划.md
 *.log
