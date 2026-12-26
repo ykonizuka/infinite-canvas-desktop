@@ -1,6 +1,6 @@
 {
   "name": "infinite-canvas-desktop",
-  "version": "0.2.0-m1b",
+  "version": "0.3.0-m2",
   "private": true,
   "description": "无限画布 Windows 桌面版 — M1a 垂直切片（Electron + local data service）",
   "main": "dist/main/main.js",

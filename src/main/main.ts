@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { runDoctor } from "../data/verify";
 import type { BootstrapSeed } from "../data/data-service";
+import { isCoreDirComplete, readV11Manifest, runV11Mcp, runV11Window } from "./v11-runtime";
 
 type CliOptions = {
     root?: string;
@@ -133,8 +134,21 @@ async function main(cli: CliOptions): Promise<void> {
         return;
     }
     const root = path.resolve(cli.root || defaultRoot());
+    const coreRoot = resolveCoreDir(root);
+    const v11Manifest = readV11Manifest(coreRoot);
+    if (v11Manifest) {
+        const v11Options = { appDir: APP_DIR, preloadPath: path.join(__dirname, "..", "preload", "v11-preload.js"), packaged: app.isPackaged };
+        if (cli.mcp) {
+            await runV11Mcp(cli, root, v11Manifest, v11Options);
+            return;
+        }
+        if (!cli.doctor && !cli.safeMode) {
+            await runV11Window(cli, root, version, coreRoot, v11Manifest, v11Options);
+            return;
+        }
+    }
     const dataRoot = path.resolve(cli.dataRoot || path.join(root, "data"));
-    const coreDistDir = path.join(resolveCoreDir(root), "dist");
+    const coreDistDir = path.join(coreRoot, "dist");
     if (cli.mcp) {
         const agentEntry = path.join(APP_DIR, "resources", "services", "canvas-agent", "node_modules", "@basketikun", "canvas-agent", "dist", "index.js");
         if (!fs.existsSync(agentEntry)) {
@@ -790,14 +804,14 @@ const UPDATE_SOURCE_URL = "https://api.github.com/repos/basketikun/infinite-canv
 function candidateCoreDir(root: string, versionId: string): string | null {
     if (!/^[A-Za-z0-9._-]{1,80}$/.test(versionId)) return null;
     const dir = path.join(root, "core", "versions", versionId);
-    return fs.existsSync(path.join(dir, "dist", "index.html")) && fs.existsSync(path.join(dir, "core.json")) ? dir : null;
+    return isCoreDirComplete(dir) ? dir : null;
 }
 
 /** Resolve the active core from <root>/core/active.json; malformed/missing active state safely falls back to the bundled core. */
 function resolveCoreDir(root: string): string {
     // Candidate smoke only: an updater-spawned process may load an uncommitted candidate directory explicitly.
     const candidateDir = process.env.IC_CORE_CANDIDATE_DIR;
-    if (candidateDir && fs.existsSync(path.join(candidateDir, "dist", "index.html")) && fs.existsSync(path.join(candidateDir, "core.json"))) return path.resolve(candidateDir);
+    if (candidateDir && isCoreDirComplete(candidateDir)) return path.resolve(candidateDir);
     try {
         const active = JSON.parse(fs.readFileSync(path.join(root, "core", "active.json"), "utf8")) as { versionId?: unknown };
         if (typeof active.versionId === "string") {
