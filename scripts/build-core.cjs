@@ -90,7 +90,7 @@ function replaceOnce(text, needle, replacement, label) {
 
 function stageAndInject() {
     if (!fs.existsSync(path.join(VENDOR, "web", "package.json")) && fs.existsSync(path.join(VENDOR, "apps", "web", "package.json"))) {
-        const requiredOld = ["web/src/pages/canvas/project.tsx", "web/src/components/canvas/canvas-top-bar.tsx", "web/src/stores/canvas/use-canvas-store.ts", "web/src/hooks/use-version-check.ts"];
+        const requiredOld = ["web/src/pages/canvas/project.tsx", "web/src/stores/canvas/use-canvas-store.ts", "web/src/hooks/use-version-check.ts"];
         throw new Error(`upstream ${requestedTag} uses the v1.1 monorepo layout and is not compatible with the current M1a desktop injections: moved/missing ${requiredOld.join(", ")}; workbench now lives in packages/workbench, canvas store uses StorageAdapter runtime (services/storage) instead of the M1a localforage canvas_store projection, startup/browser initializes browser IndexedDB storage, and version UI uses sonner instead of antd App. Refusing to emit a misleading desktop candidate.`);
     }
     if (fresh) fs.rmSync(WORK, { recursive: true, force: true });
