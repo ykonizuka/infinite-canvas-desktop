@@ -1,5 +1,7 @@
 # 无限画布桌面版 — M1a 垂直切片
 
+> **当前工作树版本 0.2.0-m1b（更新链路开发版）**：安装包 `artifacts/InfiniteCanvas-Setup-0.2.0-m1b-x64.exe`（203,512,575 bytes，SHA-256 `bb600fcc32fe8f3a72a8bd3d5cea267a3b4ce8baf0a2c0997653fcefd1221a6e`，未签名），已安装到 `G:\imgstudio\InfiniteCanvas`。冻结基线 tag `stage2-m1a-20261227` 与 `snapshots/stage2-20261227-0233/` 未改。M1b 新增：真实检测更新（GitHub Releases API）、更新弹窗“下载并重建内核”入口、`scripts/update-core.cjs` worker（下载缓存/校验/解压/重建/v1.1 失败保留旧内核/回滚）、候选 smoke 校验器、`<root>/core/active.json` 活跃内核指针与回滚。**v1.1.0 上游 monorepo 与 M1a 桌面适配层不兼容，实际重建在 build 阶段失败，未切换**；详见 `docs/adr/ADR-0004-M1b内核更新链路与v1.1.0重建评估.md` 与 `artifacts/v110-build.log`。按用户更正，画布导航 UI 未改动。`pnpm run build:core` 默认仍构建 v0.20.0；`scripts/build-core.cjs` 新增 `--tag/--version/--commit/--source-dir/--out/--vendor/--work` 供更新 worker 使用。`pnpm run build:installer` 现在包含 dpapi-helper、加密 seed、`resources/updater`（更新脚本+适配模板+playwright-core）并输出 0.2.0-m1b 安装包。
+
 > 开发/验收切片，不是可分发安装包。真实数据目录与用户浏览器数据未触碰；`seed/legacy-browser-config.json` 为敏感本地文件，不要提交、不要打印内容。
 
 ## 已实现（可复现）

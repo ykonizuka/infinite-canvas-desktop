@@ -1,6 +1,6 @@
 {
   "name": "infinite-canvas-desktop",
-  "version": "0.1.0-m1a",
+  "version": "0.2.0-m1b",
   "private": true,
   "description": "无限画布 Windows 桌面版 — M1a 垂直切片（Electron + local data service）",
   "main": "dist/main/main.js",
@@ -22,7 +22,8 @@
     "build:dpapi-helper": "node scripts/build-dpapi-helper.cjs",
     "bundle:seed": "node scripts/encrypt-seed.cjs",
     "package:installer": "node scripts/package-installer.cjs",
-    "build:installer": "pnpm run build && pnpm run build:dpapi-helper && pnpm run bundle:seed && pnpm run package:installer",
+    "stage:updater": "node scripts/stage-updater.cjs",
+    "build:installer": "pnpm run build && pnpm run build:dpapi-helper && pnpm run bundle:seed && pnpm run stage:updater && pnpm run package:installer",
     "import:exports": "node scripts/import-exports.cjs",
     "bundle:services": "node scripts/bundle-services.cjs",
     "start": "electron ."

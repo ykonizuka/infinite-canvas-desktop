@@ -8,7 +8,8 @@ delete env.ELECTRON_RUN_AS_NODE;
 const builder = path.join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "electron-builder.CMD" : "electron-builder");
 const r = spawnSync(builder, ["--win", "nsis", "--x64", "--config", "electron-builder.yml"], { cwd: ROOT, env, stdio: "inherit", shell: process.platform === "win32" });
 if (r.status !== 0) process.exit(r.status || 1);
-const installer = path.join(ROOT, "release", "InfiniteCanvas-Setup-0.1.0-m1a-x64.exe");
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+const installer = path.join(ROOT, "release", `InfiniteCanvas-Setup-${pkg.version}-x64.exe`);
 if (!fs.existsSync(installer)) { console.error("installer not produced"); process.exit(1); }
 fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
 fs.copyFileSync(installer, path.join(ROOT, "artifacts", path.basename(installer)));

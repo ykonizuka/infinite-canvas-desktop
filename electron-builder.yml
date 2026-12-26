@@ -12,6 +12,7 @@ files:
   - resources/services/**/*
   - resources/seed/**/*
   - resources/tools/**/*
+  - resources/updater/**/*
 extraMetadata:
   main: dist/main/main.js
 win:

@@ -8,6 +8,7 @@ resources/core/
 resources/services/
 resources/seed/
 resources/tools/
+resources/updater/
 seed/
 release/
 snapshots/

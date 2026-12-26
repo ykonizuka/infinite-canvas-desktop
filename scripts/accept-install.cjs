@@ -7,7 +7,8 @@ const { spawnSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 function arg(name, fallback) { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; }
-const installer = path.resolve(arg("--installer", path.join(ROOT, "artifacts", "InfiniteCanvas-Setup-0.1.0-m1a-x64.exe")));
+const pkgVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+const installer = path.resolve(arg("--installer", path.join(ROOT, "artifacts", `InfiniteCanvas-Setup-${pkgVersion}-x64.exe`)));
 const installDir = path.resolve(arg("--install-dir", path.join(ROOT, ".work", "install-root", "画布 桌面", "InfiniteCanvas")));
 if (!fs.existsSync(installer)) { console.error(`Installer not found: ${installer}`); process.exit(2); }
 const ps = `

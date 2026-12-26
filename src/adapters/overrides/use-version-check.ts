@@ -20,6 +20,8 @@ type UpdateCheckResult = {
 type DesktopBridgeWithUpdate = {
     bootstrap?: { coreVersion?: string };
     updateCheck?: () => Promise<UpdateCheckResult>;
+    updateApply?: () => Promise<{ ok: boolean; status?: { state?: string; stage?: string; message?: string; versionId?: string }; exitCode?: number | null; error?: { code?: string; message?: string }; restartRequired?: boolean }>;
+    updateStatus?: () => Promise<{ state?: string; stage?: string; message?: string; bytesReceived?: number; bytesTotal?: number | null }>;
 };
 
 function compareVersions(latest: string, current: string): boolean {
@@ -57,6 +59,9 @@ export function useVersionCheck() {
     const [releases, setReleases] = useState<ReleaseInfo[]>(localReleases);
     const [checking, setChecking] = useState(false);
     const [hasNewVersion, setHasNewVersion] = useState(false);
+    const [applying, setApplying] = useState(false);
+    const [updateProgress, setUpdateProgress] = useState<{ state?: string; stage?: string; message?: string; bytesReceived?: number; bytesTotal?: number | null } | null>(null);
+    const [lastApplyResult, setLastApplyResult] = useState<{ ok: boolean; message: string } | null>(null);
 
     const checkLatestRelease = useCallback(
         async (showMessage = false): Promise<boolean> => {
@@ -94,5 +99,41 @@ export function useVersionCheck() {
         setOpen(true);
         void checkLatestRelease(false);
     }, [checkLatestRelease]);
-    return { open, setOpen, openReleaseModal, latestVersion, releases, checking, hasNewVersion, checkLatestRelease, offlineNote: t("version.checkFailed") };
+    const applyUpdate = useCallback(async (): Promise<boolean> => {
+        if (applying) return false;
+        if (!bridge?.updateApply) {
+            message.error("当前桌面版本未提供内核重建入口");
+            return false;
+        }
+        setApplying(true);
+        setLastApplyResult(null);
+        setUpdateProgress({ state: "running", stage: "queued", message: "准备下载并重建内核…" });
+        const timer = setInterval(() => {
+            void bridge.updateStatus?.().then((status) => { if (status?.state && status.state !== "idle") setUpdateProgress(status); }).catch(() => undefined);
+        }, 700);
+        try {
+            const result = await bridge.updateApply();
+            if (result.status) setUpdateProgress(result.status);
+            if (result.ok) {
+                const text = `内核 ${latestVersion} 已下载、重建并通过候选验证，已切换到新版本槽。请重启应用使新内核生效。`;
+                setLastApplyResult({ ok: true, message: text });
+                message.success(text);
+                return true;
+            }
+            const reason = result.status?.message || result.error?.message || "未知错误";
+            const text = `内核更新失败，当前内核保持不变：${reason.slice(0, 240)}`;
+            setLastApplyResult({ ok: false, message: text });
+            message.error({ content: text, duration: 6 });
+            return false;
+        } catch (error) {
+            const text = `内核更新失败，当前内核保持不变：${error instanceof Error ? error.message : String(error)}`;
+            setLastApplyResult({ ok: false, message: text });
+            message.error({ content: text, duration: 6 });
+            return false;
+        } finally {
+            clearInterval(timer);
+            setApplying(false);
+        }
+    }, [applying, bridge, latestVersion, message]);
+    return { open, setOpen, openReleaseModal, latestVersion, releases, checking, hasNewVersion, checkLatestRelease, applyUpdate, applying, updateProgress, lastApplyResult, offlineNote: t("version.checkFailed") };
 }

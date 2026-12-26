@@ -22,7 +22,7 @@ type CliOptions = {
 };
 
 const APP_DIR = path.resolve(__dirname, "..", "..");
-const CORE_DIST = path.join(APP_DIR, "resources", "core", "dist");
+const BUILTIN_CORE_DIR = path.join(APP_DIR, "resources", "core");
 const DATA_ENTRY = path.join(__dirname, "..", "data", "data-service-process.js");
 const PRELOAD_ENTRY = path.join(__dirname, "..", "preload", "preload.js");
 const DPAPI_HELPER = path.join(APP_DIR, "resources", "tools", "dpapi-helper.exe");
@@ -134,6 +134,7 @@ async function main(cli: CliOptions): Promise<void> {
     }
     const root = path.resolve(cli.root || defaultRoot());
     const dataRoot = path.resolve(cli.dataRoot || path.join(root, "data"));
+    const coreDistDir = path.join(resolveCoreDir(root), "dist");
     if (cli.mcp) {
         const agentEntry = path.join(APP_DIR, "resources", "services", "canvas-agent", "node_modules", "@basketikun", "canvas-agent", "dist", "index.js");
         if (!fs.existsSync(agentEntry)) {
@@ -208,7 +209,7 @@ async function main(cli: CliOptions): Promise<void> {
             root,
             dataRoot,
             appVersion: version,
-            coreDistDir: CORE_DIST,
+            coreDistDir,
             verifyData: cli.verifyData,
             platform: `${process.platform}-${process.arch}`,
             nodeVersion: process.versions.node,
@@ -286,6 +287,8 @@ async function main(cli: CliOptions): Promise<void> {
     let agentChild: ChildProcess | null = null;
     let proxyChild: ChildProcess | null = null;
     let seedCache: BootstrapSeed | null = null;
+    let lastUpdateCheck: { ok?: boolean; hasUpdate?: boolean; latestVersion?: string | null; latestCommit?: string | null } | null = null;
+    let updateApplyRunning = false;
     let allowClose = false;
     let shutdownPromise: Promise<void> | null = null;
     let dataStoppedResolve: (() => void) | null = null;
@@ -349,7 +352,7 @@ async function main(cli: CliOptions): Promise<void> {
             IC_ROOT: root,
             IC_DATA_ROOT: dataRoot,
             IC_BACKUP_ROOT: path.join(root, "backups"),
-            IC_CORE_DIST: CORE_DIST,
+            IC_CORE_DIST: coreDistDir,
             IC_UI_PORT: String(uiPort),
             IC_SESSION_TOKEN: sessionToken,
             IC_CSRF_TOKEN: csrfToken,
@@ -502,22 +505,72 @@ async function main(cli: CliOptions): Promise<void> {
             try {
                 const senderUrl = event.senderFrame?.url || "";
                 if (!senderUrl.startsWith(baseUrl + "/") || !seedCache) {
-                    event.returnValue = { localStorage: {}, csrfToken: "", appVersion: version, coreVersion: readCoreVersion() };
+                    event.returnValue = { localStorage: {}, csrfToken: "", appVersion: version, coreVersion: readCoreVersion(root) };
                     return;
                 }
-                event.returnValue = { localStorage: seedCache.localStorage, csrfToken, appVersion: version, coreVersion: readCoreVersion() };
+                event.returnValue = { localStorage: seedCache.localStorage, csrfToken, appVersion: version, coreVersion: readCoreVersion(root) };
             } catch {
-                event.returnValue = { localStorage: {}, csrfToken: "", appVersion: version, coreVersion: readCoreVersion() };
+                event.returnValue = { localStorage: {}, csrfToken: "", appVersion: version, coreVersion: readCoreVersion(root) };
             }
         });
         ipcMain.handle("desktop:update-check", async (event) => {
             const senderUrl = event.senderFrame?.url || "";
             if (!senderUrl.startsWith(baseUrl + "/")) {
-                return { ok: false, currentVersion: readCoreVersion(), appVersion: version, latestVersion: null, hasUpdate: false, releaseNotes: "", releaseUrl: "", publishedAt: "", checkedAt: new Date().toISOString(), error: { code: "FORBIDDEN", message: "更新检查只能由桌面页面发起" } };
+                return { ok: false, currentVersion: readCoreVersion(root), appVersion: version, latestVersion: null, hasUpdate: false, releaseNotes: "", releaseUrl: "", publishedAt: "", checkedAt: new Date().toISOString(), error: { code: "FORBIDDEN", message: "更新检查只能由桌面页面发起" } };
             }
-            const result = await performUpdateCheck(version);
+            const result = await performUpdateCheck(version, root);
+            lastUpdateCheck = result;
             writeLog("desktop.log", "info", "main", "update.check.result", { ok: result.ok, currentVersion: result.currentVersion, latestVersion: result.latestVersion, hasUpdate: result.hasUpdate, errorCode: (result as { error?: { code?: string } }).error?.code || null, checkedAt: result.checkedAt });
             return result;
+        });
+        const updaterWorkspace = process.env.IC_UPDATE_WORKSPACE || (app.isPackaged ? path.join(APP_DIR, "resources", "updater") : APP_DIR);
+        const updateWorker = path.join(updaterWorkspace, "scripts", "update-core.cjs");
+        const updateStatusFile = path.join(root, "updates", "update-status.json");
+        const readUpdateStatus = () => {
+            try { return JSON.parse(fs.readFileSync(updateStatusFile, "utf8")); } catch { return { state: "idle", stage: "idle", message: "尚未开始更新" }; }
+        };
+        const runUpdateWorker = (workerArgs: string[]): Promise<{ ok: boolean; status: Record<string, unknown>; exitCode: number | null; stderrTail: string }> =>
+            new Promise((resolve) => {
+                const workerEnv: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1", IC_UPDATE_WORKSPACE: updaterWorkspace };
+                delete workerEnv.ELECTRON_NO_ATTACH_CONSOLE;
+                const child = spawn(process.execPath, [updateWorker, ...workerArgs], { cwd: updaterWorkspace, env: workerEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+                let stderr = "";
+                child.stderr?.on("data", (chunk: Buffer) => { stderr = (stderr + String(chunk)).slice(-4000); });
+                child.stdout?.on("data", () => undefined);
+                child.once("error", (error) => resolve({ ok: false, status: readUpdateStatus(), exitCode: null, stderrTail: String(error.message).slice(-500) }));
+                child.once("exit", (code) => {
+                    const status = readUpdateStatus();
+                    resolve({ ok: code === 0 && status.state === "done", status, exitCode: code, stderrTail: stderr.slice(-800) });
+                });
+            });
+        ipcMain.handle("desktop:update-apply", async (event) => {
+            const senderUrl = event.senderFrame?.url || "";
+            if (!senderUrl.startsWith(baseUrl + "/")) return { ok: false, error: { code: "FORBIDDEN", message: "更新只能由桌面页面发起" } };
+            if (updateApplyRunning) return { ok: false, error: { code: "IN_PROGRESS", message: "已有内核更新任务正在运行" } };
+            if (!lastUpdateCheck?.ok || !lastUpdateCheck.hasUpdate || !lastUpdateCheck.latestVersion) return { ok: false, error: { code: "NO_UPDATE_CHECKED", message: "请先检查更新并确认存在新版本" } };
+            if (!fs.existsSync(updateWorker)) return { ok: false, error: { code: "UPDATER_UNAVAILABLE", message: "当前安装未包含内核重建工具（resources/updater）" } };
+            updateApplyRunning = true;
+            try {
+                fs.mkdirSync(path.join(root, "updates"), { recursive: true });
+                fs.writeFileSync(updateStatusFile, `${JSON.stringify({ state: "running", stage: "queued", message: "更新任务已排队", version: lastUpdateCheck.latestVersion, startedAt: new Date().toISOString() }, null, 2)}\n`, "utf8");
+                const workerArgs = ["--root", root, "--workspace", updaterWorkspace, "--updates-dir", path.join(root, "updates"), "--version", lastUpdateCheck.latestVersion];
+                if (lastUpdateCheck.latestCommit) workerArgs.push("--commit", lastUpdateCheck.latestCommit);
+                if (process.env.IC_UPDATE_ARCHIVE) workerArgs.push("--archive", process.env.IC_UPDATE_ARCHIVE);
+                const result = await runUpdateWorker(workerArgs);
+                writeLog("desktop.log", result.ok ? "info" : "warn", "main", "update.apply.result", { ok: result.ok, exitCode: result.exitCode, state: result.status.state, stage: result.status.stage, message: String(result.status.message || "").slice(0, 300), versionId: result.status.versionId || null });
+                return { ...result, restartRequired: Boolean(result.ok) };
+            } finally {
+                updateApplyRunning = false;
+            }
+        });
+        ipcMain.handle("desktop:update-status", async () => readUpdateStatus());
+        ipcMain.handle("desktop:update-rollback", async (event) => {
+            const senderUrl = event.senderFrame?.url || "";
+            if (!senderUrl.startsWith(baseUrl + "/")) return { ok: false, error: { code: "FORBIDDEN", message: "回滚只能由桌面页面发起" } };
+            if (!fs.existsSync(updateWorker)) return { ok: false, error: { code: "UPDATER_UNAVAILABLE", message: "当前安装未包含内核重建工具" } };
+            const result = await runUpdateWorker(["--root", root, "--rollback"]);
+            writeLog("desktop.log", result.ok ? "info" : "warn", "main", "update.rollback.result", { ok: result.ok, exitCode: result.exitCode, state: result.status.state, message: String(result.status.message || "").slice(0, 300) });
+            return { ...result, restartRequired: Boolean(result.ok) };
         });
 
         const createWindow = () => {
@@ -734,9 +787,34 @@ function dpapiNative(operation: "protect" | "unprotect", input: string): string 
 
 const UPDATE_SOURCE_URL = "https://api.github.com/repos/basketikun/infinite-canvas/releases/latest";
 
-function readCoreVersion(): string {
+function candidateCoreDir(root: string, versionId: string): string | null {
+    if (!/^[A-Za-z0-9._-]{1,80}$/.test(versionId)) return null;
+    const dir = path.join(root, "core", "versions", versionId);
+    return fs.existsSync(path.join(dir, "dist", "index.html")) && fs.existsSync(path.join(dir, "core.json")) ? dir : null;
+}
+
+/** Resolve the active core from <root>/core/active.json; malformed/missing active state safely falls back to the bundled core. */
+function resolveCoreDir(root: string): string {
+    // Candidate smoke only: an updater-spawned process may load an uncommitted candidate directory explicitly.
+    const candidateDir = process.env.IC_CORE_CANDIDATE_DIR;
+    if (candidateDir && fs.existsSync(path.join(candidateDir, "dist", "index.html")) && fs.existsSync(path.join(candidateDir, "core.json"))) return path.resolve(candidateDir);
     try {
-        const meta = JSON.parse(fs.readFileSync(path.join(APP_DIR, "resources", "core", "core.json"), "utf8")) as { coreVersion?: unknown };
+        const active = JSON.parse(fs.readFileSync(path.join(root, "core", "active.json"), "utf8")) as { versionId?: unknown };
+        if (typeof active.versionId === "string") {
+            const candidate = candidateCoreDir(root, active.versionId);
+            if (candidate) return candidate;
+        }
+    } catch {
+        /* no active pointer or invalid JSON */
+    }
+    return BUILTIN_CORE_DIR;
+}
+
+function readCoreVersion(root?: string): string {
+    try {
+        const override = process.env.IC_CORE_CANDIDATE_ID;
+        const base = root ? (override && candidateCoreDir(root, override)) || resolveCoreDir(root) : BUILTIN_CORE_DIR;
+        const meta = JSON.parse(fs.readFileSync(path.join(base, "core.json"), "utf8")) as { coreVersion?: unknown };
         return typeof meta.coreVersion === "string" ? meta.coreVersion : "v0.0.0";
     } catch {
         return "v0.0.0";
@@ -757,9 +835,9 @@ function isNewerSemver(latest: string, current: string): boolean {
 }
 
 /** Real update check via main-process HTTPS (GitHub Releases API; supports env mirror override). No raw.githubusercontent dependency. */
-async function performUpdateCheck(appVersion: string) {
+async function performUpdateCheck(appVersion: string, root?: string) {
     const source = process.env.IC_UPDATE_SOURCE_URL || UPDATE_SOURCE_URL;
-    const coreVersion = readCoreVersion();
+    const coreVersion = readCoreVersion(root);
     let lastError: { code: string; message: string; httpStatus?: number } = { code: "NETWORK", message: "Update endpoint unreachable" };
     for (let attempt = 1; attempt <= 2; attempt += 1) {
         const controller = new AbortController();

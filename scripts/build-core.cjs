@@ -12,7 +12,7 @@ const { spawnSync } = require("node:child_process");
 const { scanDist } = require("./verify-offline-assets.cjs");
 
 const DESKTOP_ROOT = path.resolve(__dirname, "..");
-const FIXED_SHA = "3a6b64b602ad062b29fac66902ed18a7ef5fd9dc";
+const BASELINE_SHA = "3a6b64b602ad062b29fac66902ed18a7ef5fd9dc";
 const args = process.argv.slice(2);
 function argValue(name, fallback) {
     const index = args.indexOf(name);
@@ -21,16 +21,18 @@ function argValue(name, fallback) {
     return eq ? eq.slice(name.length + 1) : fallback;
 }
 const SOURCE = path.resolve(argValue("--source", process.env.INFINITE_CANVAS_UPSTREAM || "G:\\imgstudio\\_ic_repo"));
-const requestedSha = argValue("--upstream-sha", FIXED_SHA);
-const sha = requestedSha.startsWith(FIXED_SHA.slice(0, 7)) ? FIXED_SHA : requestedSha;
-if (sha !== FIXED_SHA) {
-    console.error(`[build:core] M1a is pinned to ${FIXED_SHA}; refusing unapproved upstream ref ${requestedSha}`);
-    process.exit(2);
-}
+const requestedTag = argValue("--tag", "v0.20.0");
+const requestedSha = argValue("--upstream-sha", argValue("--commit", BASELINE_SHA));
+const sha = requestedSha && requestedSha.startsWith(BASELINE_SHA.slice(0, 7)) ? BASELINE_SHA : requestedSha;
+const versionOverride = argValue("--version", "");
+const sourceDirArg = argValue("--source-dir", "");
+const isBaseline = !sourceDirArg && sha === BASELINE_SHA && requestedTag === "v0.20.0";
+const normalizedTag = String(requestedTag).replace(/[^A-Za-z0-9._-]/g, "_");
+const shortCommit = String(sha || "unknown").slice(0, 12);
 const fresh = args.includes("--fresh");
-const VENDOR = path.join(DESKTOP_ROOT, "vendor", "upstream-3a6b64b");
-const WORK = path.join(DESKTOP_ROOT, ".work", "core-build");
-const OUT = path.join(DESKTOP_ROOT, "resources", "core");
+const VENDOR = path.resolve(argValue("--vendor", isBaseline ? path.join(DESKTOP_ROOT, "vendor", "upstream-3a6b64b") : path.join(DESKTOP_ROOT, "vendor", `upstream-${normalizedTag}-${shortCommit}`)));
+const WORK = path.resolve(argValue("--work", isBaseline ? path.join(DESKTOP_ROOT, ".work", "core-build") : path.join(DESKTOP_ROOT, ".work", `core-build-${normalizedTag}-${shortCommit}`)));
+const OUT = path.resolve(argValue("--out", isBaseline ? path.join(DESKTOP_ROOT, "resources", "core") : path.join(DESKTOP_ROOT, ".work", "core-candidates", `${normalizedTag}-${shortCommit}`, "core")));
 const OUT_DIST = path.join(OUT, "dist");
 const log = (message) => console.log(`[build:core] ${message}`);
 
@@ -49,23 +51,34 @@ function extractSnapshot() {
     const markerPath = path.join(VENDOR, ".snapshot.json");
     if (!fresh && fs.existsSync(markerPath)) {
         const marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
-        if (marker.commit === FIXED_SHA && fs.existsSync(path.join(VENDOR, "web", "package.json"))) {
-            log(`reusing isolated snapshot ${VENDOR} @ ${FIXED_SHA.slice(0, 12)}`);
+        const layoutOk = fs.existsSync(path.join(VENDOR, "web", "package.json")) || fs.existsSync(path.join(VENDOR, "apps", "web", "package.json"));
+        if (marker.commit === sha && layoutOk) {
+            log(`reusing isolated snapshot ${VENDOR} @ ${String(sha).slice(0, 12)}`);
             return;
         }
     }
     fs.rmSync(VENDOR, { recursive: true, force: true });
     fs.mkdirSync(VENDOR, { recursive: true });
-    log(`archiving commit ${FIXED_SHA} from ${SOURCE} (read-only)`);
-    const archived = spawnSync("git", ["-C", SOURCE, "archive", "--format=tar", FIXED_SHA], { maxBuffer: 256 * 1024 * 1024 });
+    if (sourceDirArg) {
+        const src = path.resolve(sourceDirArg);
+        if (!fs.existsSync(path.join(src, "VERSION"))) throw new Error(`--source-dir has no VERSION: ${src}`);
+        log(`copying downloaded upstream snapshot ${src} (read-only) -> ${VENDOR}`);
+        fs.cpSync(src, VENDOR, { recursive: true, filter: (p) => !/[\\/]node_modules([\\/]|$)/.test(path.relative(src, p)) });
+        const extractedVersion = fs.readFileSync(path.join(VENDOR, "VERSION"), "utf8").trim();
+        fs.writeFileSync(markerPath, `${JSON.stringify({ commit: sha, source: src, tag: requestedTag, extractedAt: new Date().toISOString(), version: extractedVersion }, null, 2)}\n`, "utf8");
+        if (versionOverride && versionOverride !== extractedVersion) log(`manifest version override: ${versionOverride} (upstream VERSION=${extractedVersion})`);
+        return;
+    }
+    log(`archiving commit ${sha} (${requestedTag}) from ${SOURCE} (read-only)`);
+    const archived = spawnSync("git", ["-C", SOURCE, "archive", "--format=tar", sha], { maxBuffer: 256 * 1024 * 1024 });
     if (archived.error) throw archived.error;
     if (archived.status !== 0) throw new Error(`git archive failed: ${archived.stderr?.toString()}`);
     const extracted = spawnSync("tar", ["-xf", "-", "-C", VENDOR], { input: archived.stdout });
     if (extracted.error) throw extracted.error;
     if (extracted.status !== 0) throw new Error(`tar extraction failed: ${extracted.stderr?.toString()}`);
-    const commitCheck = spawnSync("git", ["-C", SOURCE, "rev-parse", FIXED_SHA], { encoding: "utf8" });
-    if (commitCheck.status !== 0 || !commitCheck.stdout.trim().startsWith(FIXED_SHA)) throw new Error("Pinned commit could not be resolved in source repository");
-    fs.writeFileSync(markerPath, `${JSON.stringify({ commit: FIXED_SHA, source: SOURCE, extractedAt: new Date().toISOString(), version: fs.readFileSync(path.join(VENDOR, "VERSION"), "utf8").trim() }, null, 2)}\n`, "utf8");
+    const commitCheck = spawnSync("git", ["-C", SOURCE, "rev-parse", sha], { encoding: "utf8" });
+    if (commitCheck.status !== 0 || !commitCheck.stdout.trim().startsWith(String(sha))) throw new Error("Pinned commit could not be resolved in source repository");
+    fs.writeFileSync(markerPath, `${JSON.stringify({ commit: sha, source: SOURCE, tag: requestedTag, extractedAt: new Date().toISOString(), version: fs.readFileSync(path.join(VENDOR, "VERSION"), "utf8").trim() }, null, 2)}\n`, "utf8");
 }
 
 function replaceOnce(text, needle, replacement, label) {
@@ -76,6 +89,10 @@ function replaceOnce(text, needle, replacement, label) {
 }
 
 function stageAndInject() {
+    if (!fs.existsSync(path.join(VENDOR, "web", "package.json")) && fs.existsSync(path.join(VENDOR, "apps", "web", "package.json"))) {
+        const requiredOld = ["web/src/pages/canvas/project.tsx", "web/src/components/canvas/canvas-top-bar.tsx", "web/src/stores/canvas/use-canvas-store.ts", "web/src/hooks/use-version-check.ts"];
+        throw new Error(`upstream ${requestedTag} uses the v1.1 monorepo layout and is not compatible with the current M1a desktop injections: moved/missing ${requiredOld.join(", ")}; workbench now lives in packages/workbench, canvas store uses StorageAdapter runtime (services/storage) instead of the M1a localforage canvas_store projection, startup/browser initializes browser IndexedDB storage, and version UI uses sonner instead of antd App. Refusing to emit a misleading desktop candidate.`);
+    }
     if (fresh) fs.rmSync(WORK, { recursive: true, force: true });
     fs.mkdirSync(WORK, { recursive: true });
     // Copy clean snapshot over WORK but retain WORK/web/node_modules and WORK/web/dist between builds.
@@ -98,6 +115,7 @@ function stageAndInject() {
         fs.copyFileSync(path.join(DESKTOP_ROOT, "src", "adapters", file), path.join(desktopDir, file));
     }
     fs.copyFileSync(path.join(DESKTOP_ROOT, "src", "adapters", "overrides", "use-version-check.ts"), path.join(web, "src", "hooks", "use-version-check.ts"));
+    fs.copyFileSync(path.join(DESKTOP_ROOT, "src", "adapters", "overrides", "version-release-modal.tsx"), path.join(web, "src", "components", "layout", "version-release-modal.tsx"));
     fs.copyFileSync(path.join(DESKTOP_ROOT, "src", "adapters", "overrides", "use-prompt-source-scheduler.ts"), path.join(web, "src", "hooks", "use-prompt-source-scheduler.ts"));
     fs.copyFileSync(path.join(DESKTOP_ROOT, "src", "adapters", "overrides", "analytics.ts"), path.join(web, "src", "lib", "analytics.ts"));
     fs.copyFileSync(path.join(DESKTOP_ROOT, "src", "adapters", "overrides", "prompt-source-presets.ts"), path.join(web, "src", "services", "api", "prompt-source-presets.ts"));
@@ -209,11 +227,11 @@ function build() {
     };
     walk(OUT_DIST);
     const distTreeSha256 = sha256(files.map((file) => `${file.path}:${file.sha256}`).join("\n"));
-    const coreVersion = fs.readFileSync(path.join(VENDOR, "VERSION"), "utf8").trim();
+    const coreVersion = versionOverride || fs.readFileSync(path.join(VENDOR, "VERSION"), "utf8").trim();
     const manifest = {
         formatVersion: 1,
         coreVersion,
-        upstreamCommit: FIXED_SHA,
+        upstreamCommit: sha,
         builtAt: new Date().toISOString(),
         bridgeApi: "1.0.0",
         contractPassed: false,

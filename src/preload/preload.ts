@@ -8,6 +8,9 @@ try {
     const seed = ipcRenderer.sendSync("desktop:seed") as { localStorage?: Record<string, string>; csrfToken?: string; appVersion?: string; coreVersion?: string } | undefined;
     contextBridge.exposeInMainWorld("__desktopBridge", {
         updateCheck: () => ipcRenderer.invoke("desktop:update-check"),
+        updateApply: () => ipcRenderer.invoke("desktop:update-apply"),
+        updateStatus: () => ipcRenderer.invoke("desktop:update-status"),
+        updateRollback: () => ipcRenderer.invoke("desktop:update-rollback"),
         bootstrap: {
             localStorage: seed?.localStorage && typeof seed.localStorage === "object" ? seed.localStorage : {},
             csrfToken: typeof seed?.csrfToken === "string" ? seed.csrfToken : "",
