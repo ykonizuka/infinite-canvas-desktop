@@ -4,6 +4,7 @@
  * (all remote prompt refresh disabled) apply on the very first document. The seed contains no API keys.
  */
 import fs from "node:fs";
+import { contextBridge, ipcRenderer } from "electron";
 
 try {
     const arg = process.argv.find((item) => item.startsWith("--v11-bootstrap="));
@@ -17,4 +18,15 @@ try {
     }
 } catch {
     /* A missing/corrupt seed must not prevent the official v1.1 UI from loading. */
+}
+
+// Narrow desktop update bridge for the v1.1 UI version panel. It exposes no token, fs, shell or arbitrary IPC.
+if (process.contextIsolated) {
+    contextBridge.exposeInMainWorld("__infiniteDesktopUpdate", {
+        getState: () => ipcRenderer.invoke("desktop:v11-update-state"),
+        check: () => ipcRenderer.invoke("desktop:v11-update-check"),
+        apply: () => ipcRenderer.invoke("desktop:v11-update-apply"),
+        status: () => ipcRenderer.invoke("desktop:v11-update-status"),
+        restart: () => ipcRenderer.invoke("desktop:v11-restart"),
+    });
 }

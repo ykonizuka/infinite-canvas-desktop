@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const { buildChannelBindings } = require("./v11-model-scripts.cjs");
 const DESKTOP = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 function arg(name, fallback) { const i = args.indexOf(name); if (i >= 0) return args[i + 1]; const eq = args.find((a) => a.startsWith(name + "=")); return eq ? eq.slice(name.length + 1) : fallback; }
@@ -19,10 +20,12 @@ const LOCALSTORAGE_OUT = path.resolve(arg("--localstorage-out", path.join(DESKTO
 const DPAPI_HELPER = path.resolve(arg("--dpapi-helper", path.join(DESKTOP, "resources", "tools", "dpapi-helper.exe")));
 const SEED_FILE = arg("--seed-file", path.join(DESKTOP, "seed", "legacy-browser-config.json"));
 const CLIENT = "migrate-v020-" + crypto.randomUUID();
+const DESKTOP_TOKEN = process.env.INFINITE_CANVAS_DESKTOP_TOKEN || "";
+const TOKEN_HEADERS = DESKTOP_TOKEN ? { "x-desktop-token": DESKTOP_TOKEN } : {};
 const sha256 = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const report = { startedAt: new Date().toISOString(), server: SERVER, oldData: OLD_DATA, oldDataReadOnly: true, projects: [], assets: { originalsImported: 0, previewsImported: 0, originalsVerified: 0, fallbackInlineImages: 0, fallbackNewKeys: 0, unresolvedNodeResourcesNeutralized: 0, originalMissing: [], errors: [] }, config: {}, prompts: {}, issues: [], counts: {} };
 function jsonBody(b64) { try { return JSON.parse(Buffer.from(b64 || "", "base64").toString("utf8")); } catch { return null; } }
-async function api(pathname, init = {}) { const res = await fetch(SERVER + pathname, init); const text = await res.text(); let body; try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 300); } return { status: res.status, ok: res.ok, body }; }
+async function api(pathname, init = {}) { const res = await fetch(SERVER + pathname, { ...init, headers: { ...TOKEN_HEADERS, ...(init.headers || {}) } }); const text = await res.text(); let body; try { body = text ? JSON.parse(text) : null; } catch { body = text.slice(0, 300); } return { status: res.status, ok: res.ok, body }; }
 async function putJson(pathname, value) { return api(pathname, { method: "PUT", headers: { "content-type": "application/json", "x-canvas-client-id": CLIENT }, body: JSON.stringify({ value, clientId: CLIENT }) }); }
 function validStatus(s) { return ["idle", "success", "loading", "error"].includes(s) ? s : "idle"; }
 function finite(n, fallback = 0) { return typeof n === "number" && Number.isFinite(n) ? n : fallback; }
@@ -187,7 +190,7 @@ async function main() {
     const storedTotals = { projects: storedProjects.length, nodes: storedProjects.reduce((n, r) => n + (r.value.nodes?.length || 0), 0), connections: storedProjects.reduce((n, r) => n + (r.value.connections?.length || 0), 0) };
     for (const asset of originalAssets.values()) {
         if (!report.assets.originalsImported) break;
-        const r = await fetch(`${SERVER}/api/assets/${asset.store}/${encodeURIComponent(asset.key)}`); if (!r.ok) { report.assets.originalMissing.push({ key: asset.key, reason: `verify HTTP ${r.status}` }); continue; }
+        const r = await fetch(`${SERVER}/api/assets/${asset.store}/${encodeURIComponent(asset.key)}`, { headers: TOKEN_HEADERS }); if (!r.ok) { report.assets.originalMissing.push({ key: asset.key, reason: `verify HTTP ${r.status}` }); continue; }
         const buf = Buffer.from(await r.arrayBuffer()); if (sha256(buf) === asset.sha256) report.assets.originalsVerified += 1; else report.assets.originalMissing.push({ key: asset.key, reason: "verify sha mismatch" });
     }
     // Every storageKey referenced by migrated nodes must exist in original blobs or inline fallback assets.
@@ -197,17 +200,21 @@ async function main() {
     const unresolved = [...referenced].filter((k) => !availableKeys.has(k));
     report.assets.originalBlobKeys = originalAssets.size; report.assets.fallbackKeys = fallbackTargets.size; report.assets.referencedKeys = referenced.size; report.assets.unresolvedKeys = unresolved.length;
     report.counts = { expected, stored: storedTotals, referencedUnique: referenced.size, unresolvedKeys: unresolved.length, existsInNewStorage: 0 };
-    for (const k of referenced) { if (k.startsWith("image:")) { const r = await fetch(`${SERVER}/api/assets/images/${encodeURIComponent(k)}`, { method: "HEAD" }).catch(() => null); if (r && r.ok) report.counts.existsInNewStorage++; } }
+    for (const k of referenced) { if (k.startsWith("image:")) { const r = await fetch(`${SERVER}/api/assets/images/${encodeURIComponent(k)}`, { method: "HEAD", headers: TOKEN_HEADERS }).catch(() => null); if (r && r.ok) report.counts.existsInNewStorage++; } }
     // 4) channels (official privateChannels via API; never log key values)
     try {
         const old = oldConfig(); const c = old.state.config;
-        const usedIds = new Set();
-        const channels = c.channels.map((ch, i) => { let groupId = ch.id || `legacy-channel-${i}`; while (usedIds.has(groupId)) groupId += "_"; usedIds.add(groupId); const models = (ch.models || []).filter((m) => m && typeof m.name === "string" && m.name && ["image", "video", "text", "audio"].includes(m.capability)).map((m) => ({ name: m.name, capability: m.capability })); return { id: ch.id || `legacy-channel-${i}`, name: ch.name || `渠道 ${i + 1}`, baseUrl: ch.baseUrl || "", groups: [{ id: groupId, name: "默认分组", apiKey: typeof ch.apiKey === "string" ? ch.apiKey : "", models }] }; });
+        const binding = buildChannelBindings(c); const channels = binding.channels;
         const put = await api("/api/channels", { method: "PUT", headers: { "content-type": "application/json", "x-canvas-client-id": CLIENT }, body: JSON.stringify({ channels, clientId: CLIENT }) });
         if (!put.ok) throw new Error("PUT /api/channels failed HTTP " + put.status);
+        if (binding.customScripts.length) {
+            const scriptState = JSON.stringify({ state: { scripts: binding.customScripts, removedBuiltinIds: [], pluginScripts: [] }, version: 1 });
+            const sp = await putJson(`/api/storage/state/${encodeURIComponent("infinite-canvas:call_scripts")}`, scriptState);
+            if (!sp.ok) throw new Error("PUT /api/storage/state/infinite-canvas:call_scripts failed HTTP " + sp.status);
+        }
         const got = await api("/api/channels");
         const list = got.body?.channels || [];
-        report.config = { ok: got.ok && list.length === channels.length, channels: list.length, groupsWithApiKey: list.reduce((n, ch) => n + ch.groups.filter((g) => g.hasApiKey).length, 0), totalModels: list.reduce((n, ch) => n + ch.groups.reduce((m, g) => m + g.models.length, 0), 0), maskedAtRestInApi: list.every((ch) => ch.groups.every((g) => !g.apiKey)), storage: "v1.1 official privateChannels (local FsStorage); not DPAPI encrypted at rest; restricted ACL applied separately where configured" };
+        report.config = { ok: got.ok && list.length === channels.length, channels: list.length, groupsWithApiKey: list.reduce((n, ch) => n + ch.groups.filter((g) => g.hasApiKey).length, 0), totalModels: list.reduce((n, ch) => n + ch.groups.reduce((m, g) => m + g.models.length, 0), 0), maskedAtRestInApi: list.every((ch) => ch.groups.every((g) => !g.apiKey)), customScriptsImported: binding.customScripts.length, modelScripts: binding.modelsReport, storage: "v1.1 official privateChannels (local FsStorage); not DPAPI encrypted at rest; restricted ACL applied separately where configured" };
         // non-secret localStorage seed for v1.1 config defaults (channels/models/baseUrl/apiKey stripped)
         const { channels: _ch, models: _models, apiKey: _apiKey, baseUrl: _baseUrl, ...rest } = c;
         const seedConfig = { ...rest, channels: [], models: [], apiKey: "", baseUrl: "", model: c.imageModel || c.model || "" };

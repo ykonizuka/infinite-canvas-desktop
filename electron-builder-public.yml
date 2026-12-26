@@ -1,0 +1,19 @@
+appId: com.infinitecanvas.desktop
+productName: InfiniteCanvas
+copyright: Infinite Canvas Desktop 0.4.0-m3 public release
+asar: false
+directories:
+  output: release-public
+files:
+  - public-staging/**/*
+extraMetadata:
+  main: public-staging/dist/main/main.js
+win:
+  target:
+    - target: dir
+      arch:
+        - x64
+  signAndEditExecutable: false
+  electronLanguages:
+    - zh-CN
+    - en-US

@@ -23,6 +23,12 @@ async function main() {
     page.on("response", (r) => { if (r.status() >= 400) report.errors.badResponses.push({ status: r.status(), url: r.url().slice(0, 160) }); });
     page.on("request", (r) => { const u = new URL(r.url()); if (!["127.0.0.1", "localhost"].includes(u.hostname) && !["data:", "blob:"].includes(u.protocol)) report.errors.external.push(r.url()); });
     await page.waitForTimeout(7500);
+    let desktopToken = ""; try { desktopToken = JSON.parse(fs.readFileSync(path.join(ROOT, "runtime", "v11-session.json"), "utf8")).token || ""; } catch { /* checked below */ }
+    const tokenHeaders = desktopToken ? { "x-desktop-token": desktopToken } : {};
+    const authNo = await fetch(`http://127.0.0.1:${PORT}/api/storage/projects`).catch(() => null); const authWrong = await fetch(`http://127.0.0.1:${PORT}/api/storage/projects`, { headers: { "x-desktop-token": "wrong" } }).catch(() => null); const authOk = await fetch(`http://127.0.0.1:${PORT}/api/storage/projects`, { headers: tokenHeaders }).catch(() => null); const authOrigin = await fetch(`http://127.0.0.1:${PORT}/api/storage/projects`, { headers: { ...tokenHeaders, origin: "http://evil.example" } }).catch(() => null); const mcpNo = await fetch(`http://127.0.0.1:${PORT}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
+    report.auth = { noToken: authNo?.status, wrongToken: authWrong?.status, rightToken: authOk?.status, wrongOrigin: authOrigin?.status, mcpNoToken: mcpNo?.status, sessionTokenLength: desktopToken.length };
+    report.checks.desktopTokenEnforcement = report.auth.noToken === 401 && report.auth.wrongToken === 403 && report.auth.rightToken === 200 && report.auth.wrongOrigin === 403 && report.auth.mcpNoToken === 401;
+    report.checks.tokenNotInRendererDom = desktopToken.length >= 32 && !(await page.content()).includes(desktopToken);
     report.shell = { url: page.url(), title: await page.title(), userAgent: (await page.evaluate(() => navigator.userAgent)).slice(0, 140) };
     let text = await page.evaluate(() => document.body.innerText);
     report.listVisible = titles.filter((t) => text.includes(t)).length;
@@ -50,7 +56,7 @@ async function main() {
     report.mcp = { serverInfo: init.result?.serverInfo, toolCount: tools.result?.tools?.length, names: (tools.result?.tools || []).map((t) => t.name).slice(0, 16) };
     const stateBefore = await send("tools/call", { name: "canvas_get_state", arguments: { projectId: report.projectId } }); let before = null; try { before = JSON.parse((stateBefore.result?.content || []).map((c) => c.text || "").join("\n")); } catch { /* */ }
     report.beforeNodeCount = before?.nodeCount;
-    const prefs = await (await fetch(`http://127.0.0.1:${PORT}/api/storage/preferences/${encodeURIComponent(report.projectId)}`)).json(); const v = prefs?.value?.viewport || { x: 0, y: 0, k: 1 };
+    const prefs = await (await fetch(`http://127.0.0.1:${PORT}/api/storage/preferences/${encodeURIComponent(report.projectId)}`, { headers: tokenHeaders })).json(); const v = prefs?.value?.viewport || { x: 0, y: 0, k: 1 };
     const x = Math.round((900 - v.x) / (v.k || 1) - 190), y = Math.round((900 - v.y) / (v.k || 1) + 160);
     const created = await send("tools/call", { name: "canvas_create_text_nodes", arguments: { projectId: report.projectId, items: [{ text: TEXT, title: "DSH→--mcp→v1.1 实测", x, y, width: 400, height: 150 }] } });
     let cn = null; try { cn = JSON.parse((created.result?.content || []).map((c) => c.text || "").join("\n")); } catch { /* */ }
@@ -69,6 +75,7 @@ async function main() {
     report.checks.mcpStdoutCleanJsonLines = !report.errors.badMcpStdout;
     report.checks.mcpProcessExits = exitCode === 0;
     report.checks.zeroWindowErrors = report.errors.pageErrors.length === 0 && report.errors.consoleErrors.length === 0 && report.errors.badResponses.length === 0 && report.errors.external.length === 0;
+    try { const logs = fs.readdirSync(path.join(ROOT, "logs")).map((f) => fs.readFileSync(path.join(ROOT, "logs", f), "utf8")).join("\n"); report.checks.tokenNotInLogs = desktopToken.length >= 32 && !logs.includes(desktopToken); } catch { report.checks.tokenNotInLogs = false; }
     await app.close().catch(() => undefined);
     await new Promise((r) => setTimeout(r, 1200)); report.serverStoppedAfterWindowClose = !(await healthy());
     report.checks.serverStopsWithApp = report.serverStoppedAfterWindowClose;

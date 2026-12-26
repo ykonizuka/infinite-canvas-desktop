@@ -110,7 +110,8 @@ try {
         persist({ stage: "migrating", message: `迁移旧画布/渠道到隔离 data-v11（只读旧 data，临时端口 ${port}）` });
         const cli = path.join(candidateCore, "cli", "dist", "index.js");
         const serverLog = path.join(cache, "migration-server.log"); const out = fs.openSync(serverLog, "a");
-        const child = spawn(process.execPath, [cli, "serve", "--data-dir", dataV11, "--port", String(port), "--skip-plugins"], { cwd: path.dirname(cli), env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", USERPROFILE: home, HOME: home }, stdio: ["ignore", out, out], windowsHide: true }); fs.closeSync(out);
+        const migrationToken = crypto.randomBytes(32).toString("hex");
+        const child = spawn(process.execPath, [cli, "serve", "--data-dir", dataV11, "--port", String(port), "--skip-plugins"], { cwd: path.dirname(cli), env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", USERPROFILE: home, HOME: home, INFINITE_CANVAS_DESKTOP_TOKEN: migrationToken }, stdio: ["ignore", out, out], windowsHide: true }); fs.closeSync(out);
         let exited = null; child.once("exit", (code) => { exited = code === null ? 1 : code; });
         try {
             const deadline = Date.now() + 45000; let up = false;
@@ -120,7 +121,8 @@ try {
             const seedFile = [path.join(WORKSPACE, "seed", "legacy-browser-config.json"), path.resolve(WORKSPACE, "..", "seed", "legacy-browser-config.json")].find((p) => fs.existsSync(p));
             const reportPath = path.join(cache, "migration-report.json"); const migrationArgs = ["--server", `http://127.0.0.1:${port}`, "--old-root", ROOT, "--old-data", path.join(ROOT, "data"), "--report", reportPath, "--localstorage-out", path.join(ROOT, "runtime", "v11-bootstrap.json")];
             if (helper) migrationArgs.push("--dpapi-helper", helper); if (seedFile) migrationArgs.push("--seed-file", seedFile);
-            const r = runNode(script, migrationArgs, path.join(cache, "migration.log"));
+            const prevMigrationToken = process.env.INFINITE_CANVAS_DESKTOP_TOKEN; process.env.INFINITE_CANVAS_DESKTOP_TOKEN = migrationToken;
+            let r; try { r = runNode(script, migrationArgs, path.join(cache, "migration.log")); } finally { if (prevMigrationToken === undefined) delete process.env.INFINITE_CANVAS_DESKTOP_TOKEN; else process.env.INFINITE_CANVAS_DESKTOP_TOKEN = prevMigrationToken; }
             if (r.status !== 0) throw Object.assign(new Error("旧数据迁移到 v1.1 失败：" + lastNonEmpty(tailFile(path.join(cache, "migration.log"), 1800))), { code: "MIGRATION_FAILED" });
             const rep = JSON.parse(fs.readFileSync(reportPath, "utf8")); if (rep.ok !== true) throw Object.assign(new Error("迁移报告未通过"), { code: "MIGRATION_FAILED" });
             return { migrated: true, reportPath, counts: rep.counts?.stored, assets: { originalsImported: rep.assets?.originalsImported, originalsVerified: rep.assets?.originalsVerified, previewsImported: rep.assets?.previewsImported, fallbackInlineImages: rep.assets?.fallbackInlineImages, unresolvedKeys: rep.assets?.unresolvedKeys, unresolvedNodeResourcesNeutralized: rep.assets?.unresolvedNodeResourcesNeutralized }, channels: rep.config?.channels, groupsWithApiKey: rep.config?.groupsWithApiKey, promptSources: rep.prompts?.sourcesPreserved, bootstrap: path.join(ROOT, "runtime", "v11-bootstrap.json") };

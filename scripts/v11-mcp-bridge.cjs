@@ -22,6 +22,7 @@ async function forward(line) {
         const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
         if (PROJECT) headers["x-canvas-project-id"] = PROJECT;
         if (TOKEN) headers["authorization"] = "Bearer " + TOKEN;
+        if (TOKEN) headers["x-desktop-token"] = TOKEN;
         const res = await fetch(URL_, { method: "POST", headers, body: JSON.stringify(req), signal: AbortSignal.timeout(60000) });
         const text = await res.text();
         if (!hasId) return; // notification: 202/empty expected

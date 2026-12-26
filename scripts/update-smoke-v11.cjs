@@ -50,7 +50,11 @@ async function main() {
         const send = (method, params) => new Promise((resolve, reject) => { const id = ++seq; const t = setTimeout(() => reject(new Error("mcp timeout " + method)), 30000); pending.set(id, (m) => { clearTimeout(t); resolve(m); }); mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, ...(params !== undefined ? { params } : {}) }) + "\n"); }); const notify = (method) => mcp.stdin.write(JSON.stringify({ jsonrpc: "2.0", method }) + "\n");
         const init = await send("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "update-smoke-v11", version: "1" } }); notify("notifications/initialized"); const tools = await send("tools/list", {});
         const before = await send("tools/call", { name: "canvas_get_state", arguments: { projectId: report.projectId } }); let pb = null; try { pb = JSON.parse((before.result?.content || []).map((c) => c.text || "").join("\n")); } catch { /* */ }
-        const prefs = await (await fetch(`http://127.0.0.1:${PORT}/api/storage/preferences/${encodeURIComponent(report.projectId)}`)).json(); const v = prefs?.value?.viewport || { x: 0, y: 0, k: 1 };
+        const sessionFile = path.join(smokeRoot, "runtime", "v11-session.json"); let desktopToken = ""; try { desktopToken = JSON.parse(fs.readFileSync(sessionFile, "utf8")).token || ""; } catch { /* auth check below records failure */ }
+        const tokenHeaders = desktopToken ? { "x-desktop-token": desktopToken } : {};
+        const noAuth = await fetch(`http://127.0.0.1:${PORT}/api/storage/projects`).catch(() => null); const authProbe = await fetch(`http://127.0.0.1:${PORT}/api/storage/projects`, { headers: tokenHeaders }).catch(() => null);
+        report.checks.desktopTokenEnforced = Boolean(noAuth && [401, 403].includes(noAuth.status) && authProbe && authProbe.status === 200);
+        const prefs = await (await fetch(`http://127.0.0.1:${PORT}/api/storage/preferences/${encodeURIComponent(report.projectId)}`, { headers: tokenHeaders })).json(); const v = prefs?.value?.viewport || { x: 0, y: 0, k: 1 };
         const x = Math.round((900 - v.x) / (v.k || 1) - 190), y = Math.round((900 - v.y) / (v.k || 1) + 160);
         const created = await send("tools/call", { name: "canvas_create_text_nodes", arguments: { projectId: report.projectId, items: [{ text: TEXT, title: "更新候选 smoke", x, y, width: 380, height: 150 }] } });
         await page.waitForTimeout(2400); report.uiShowsSmokeNode = await page.evaluate((m) => document.body.innerText.includes(m), TEXT);

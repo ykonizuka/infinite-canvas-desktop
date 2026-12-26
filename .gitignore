@@ -11,5 +11,8 @@ resources/tools/
 resources/updater/
 seed/
 release/
+release-public/
+public-staging/
+dist-release/
 snapshots/
 *.log
