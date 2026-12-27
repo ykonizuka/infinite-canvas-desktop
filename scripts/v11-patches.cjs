@@ -2,6 +2,7 @@
 /** Reproducible minimal desktop patches for the downloaded official v1.1.0 monorepo snapshot. */
 const fs = require("node:fs");
 const path = require("node:path");
+const { applyM4Patches } = require("./v11-m4-patches.cjs");
 
 function replaceOnce(file, anchor, replacement, label) {
     const text = fs.readFileSync(file, "utf8");
@@ -49,5 +50,6 @@ function applyV11Patches(sourceRoot, overrideDir) {
     replaceOnce(builtinNodes, "    registerNodeDefinitions(BUILTIN_DEFINITIONS);\n", '    registerNodeDefinitions(BUILTIN_DEFINITIONS);\n    // Desktop v1.1 compatibility: v0.20 projects contain read-only "config" nodes. Keep them visible instead of\n    // showing "missing plugin"; they are not executable generation controls in v1.1.\n    registerNodeDefinitions([{ type: "config", title: "旧版配置（只读）", description: "v0.20 旧版生成配置", icon: <FileText className={iconClass} />, Content: LegacyConfigContent, defaultSize: { width: 320, height: 220 }, defaultMetadata: {} } as CanvasNodeDefinition]);\n', "legacy config registration");
     fs.copyFileSync(path.join(overrideDir, "version-release-modal.tsx"), path.join(sourceRoot, "packages", "workbench", "src", "components", "layout", "version-release-modal.tsx"));
     fs.copyFileSync(path.join(overrideDir, "legacy-config-node.tsx"), path.join(sourceRoot, "packages", "workbench", "src", "components", "canvas", "nodes", "legacy-config-node.tsx"));
+    applyM4Patches(sourceRoot, overrideDir, replaceOnce);
 }
 module.exports = { applyV11Patches };

@@ -15,9 +15,11 @@ namespace InfiniteCanvasOnline
 {
     internal static class Program
     {
-        internal const string Version = "0.4.0-m3";
-        internal const string AssetName = "InfiniteCanvas-0.4.0-m3-x64-payload.zip";
-        internal const string DefaultBaseUrl = "https://github.com/ykonizuka/infinite-canvas-desktop/releases/download/v0.4.0-m3/";
+        internal const string Version = "__IC_VERSION__";
+        internal const string AssetName = "InfiniteCanvas-__IC_VERSION__-x64-payload.zip";
+        internal const string DefaultBaseUrl = "https://github.com/ykonizuka/infinite-canvas-desktop/releases/download/v__IC_VERSION__/";
+        internal const string ProductLabel = "__IC_PRODUCT_LABEL__";
+        internal const string UninstallKey = "__IC_UNINSTALL_KEY__";
         // Replaced at compile time with the SHA-256 of the exact payload zip; also detects truncated/corrupt downloads.
         internal const string PayloadSha256 = "__PAYLOAD_SHA256__";
 
@@ -51,7 +53,7 @@ namespace InfiniteCanvasOnline
         internal InstallerForm(string installDir)
         {
             _installDir = string.IsNullOrEmpty(installDir) ? InstallerEngine.DefaultInstallDir() : installDir;
-            Text = "无限画布桌面版 " + Program.Version + " 在线安装器";
+            Text = Program.ProductLabel + " " + Program.Version + " 在线安装器";
             Width = 500; Height = 240; StartPosition = FormStartPosition.CenterScreen; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; Font = new Font("Microsoft YaHei UI", 9F);
             _status.Left = 22; _status.Top = 22; _status.Width = 440; _status.Height = 56; _status.Text = "准备从 GitHub Release 下载应用负载（约 100 MB 左右）…";
             _bar.Left = 22; _bar.Top = 86; _bar.Width = 440; _bar.Height = 22; _bar.Minimum = 0; _bar.Maximum = 100;
@@ -71,7 +73,7 @@ namespace InfiniteCanvasOnline
                     int code = InstallerEngine.Install(_installDir, delegate(int percent, string text) { BeginInvoke((MethodInvoker)delegate { try { if (percent >= 0) _bar.Value = Math.Max(0, Math.Min(100, percent)); if (!string.IsNullOrEmpty(text)) _status.Text = text; } catch { } }); }, false);
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        _running = false; _close.Enabled = true; _bar.Value = 100; _status.Text = "安装完成。正在启动无限画布桌面版…";
+                        _running = false; _close.Enabled = true; _bar.Value = 100; _status.Text = "安装完成。正在启动 " + Program.ProductLabel + "…";
                         try { InstallerEngine.Launch(_installDir); Close(); } catch (Exception e) { _status.Text = "安装完成，但启动失败：" + e.Message; _close.Text = "退出"; }
                     });
                 }
@@ -180,12 +182,12 @@ namespace InfiniteCanvasOnline
             {
                 Type type = Type.GetTypeFromProgID("WScript.Shell"); if (type == null) return; object shell = Activator.CreateInstance(type);
                 string exe = Path.Combine(dir, "InfiniteCanvas.exe");
-                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "无限画布");
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Program.ProductLabel);
                 Directory.CreateDirectory(start);
-                string[] links = new string[] { Path.Combine(desktop, "无限画布.lnk"), Path.Combine(start, "无限画布.lnk") };
+                string[] links = new string[] { Path.Combine(desktop, Program.ProductLabel + ".lnk"), Path.Combine(start, Program.ProductLabel + ".lnk") };
                 foreach (string lnk in links)
                 {
-                    try { object sc = Invoke(shell, "CreateShortcut", new object[] { lnk }); SetProperty(sc, "TargetPath", exe); SetProperty(sc, "WorkingDirectory", dir); SetProperty(sc, "Description", "无限画布桌面版"); Invoke(sc, "Save", null); }
+                    try { object sc = Invoke(shell, "CreateShortcut", new object[] { lnk }); SetProperty(sc, "TargetPath", exe); SetProperty(sc, "WorkingDirectory", dir); SetProperty(sc, "Description", Program.ProductLabel); Invoke(sc, "Save", null); }
                     catch (Exception e) { Log("SHORTCUT_FAILED " + lnk + " " + e.Message); }
                 }
             }
@@ -198,8 +200,8 @@ namespace InfiniteCanvasOnline
                 string cmd = Path.Combine(dir, "Uninstall InfiniteCanvas.cmd");
                 string script = "@echo off\r\nchcp 65001 >nul\r\nstart \"\" cmd /c \"timeout /t 1 /nobreak >nul & rmdir /s /q \"\"%~dp0\"\"\"\r\n";
                 File.WriteAllText(cmd, script, Encoding.UTF8);
-                RegistryKey key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InfiniteCanvasDesktop");
-                key.SetValue("DisplayName", "无限画布桌面版"); key.SetValue("DisplayVersion", Program.Version); key.SetValue("InstallLocation", dir);
+                RegistryKey key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + Program.UninstallKey);
+                key.SetValue("DisplayName", Program.ProductLabel); key.SetValue("DisplayVersion", Program.Version); key.SetValue("InstallLocation", dir);
                 key.SetValue("UninstallString", "\"" + cmd + "\""); key.SetValue("NoModify", 1, RegistryValueKind.DWord); key.SetValue("NoRepair", 1, RegistryValueKind.DWord); key.Close();
             }
             catch (Exception e) { Log("UNINSTALLER_ENTRY_FAILED " + e.Message); }

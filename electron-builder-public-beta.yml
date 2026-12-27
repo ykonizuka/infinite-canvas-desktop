@@ -1,0 +1,19 @@
+appId: com.infinitecanvas.desktop.beta
+productName: InfiniteCanvas
+copyright: Infinite Canvas Desktop 0.5.0-beta.1 public beta
+asar: false
+directories:
+  output: release-public-beta
+files:
+  - public-staging-beta/**/*
+extraMetadata:
+  main: public-staging-beta/dist/main/main.js
+win:
+  target:
+    - target: dir
+      arch:
+        - x64
+  signAndEditExecutable: false
+  electronLanguages:
+    - zh-CN
+    - en-US

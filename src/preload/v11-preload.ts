@@ -29,4 +29,11 @@ if (process.contextIsolated) {
         status: () => ipcRenderer.invoke("desktop:v11-update-status"),
         restart: () => ipcRenderer.invoke("desktop:v11-restart"),
     });
+    contextBridge.exposeInMainWorld("__infiniteDesktopStorage", {
+        getState: () => ipcRenderer.invoke("desktop:v11-storage-state"),
+        chooseLocation: () => ipcRenderer.invoke("desktop:v11-storage-choose"),
+        relocateTo: (target: string) => ipcRenderer.invoke("desktop:v11-storage-relocate", target),
+        status: () => ipcRenderer.invoke("desktop:v11-storage-status"),
+        dismissStatus: () => ipcRenderer.invoke("desktop:v11-storage-dismiss"),
+    });
 }

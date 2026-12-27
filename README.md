@@ -6,7 +6,9 @@
 
 <p align="center"><sub>公开安装包首次启动为<strong>空工作区</strong>（上图为官方 v1.1.0 本地工作台，本地运行、无个人数据）。</sub></p>
 
-**当前版本：`0.4.0-m3`** · 桌面运行时基于官方 **v1.1.0**（上游提交 `8f53e36`）· Windows 10/11 x64 · Electron 40
+**最新稳定版：`0.4.0-m3`** · **当前预发布：`0.5.0-beta.1`** · 桌面运行时基于官方 **v1.1.0**（上游提交 `8f53e36`）· Windows 10/11 x64 · Electron 40
+
+> **0.5.0-beta.1 预发布说明**：在 0.4.0-m3 之上新增 **桌面版「本地存储」位置迁移**（设置 → 本地存储 → 更改存储位置…；确认后退出、独立助手复制并 SHA-256 校验、保留旧备份、自动重启；`--root`/MCP/更新跟随 `location.json`）和 **自定义渠道手动添加模型 + 阿里云 HappyWan 视频**（新渠道可直接输入 `happywan` 添加模型；内置「阿里云 HappyWan 视频（异步）」脚本与渠道模板，自动识别模型用途/脚本；无须拉取模型列表）。详细说明：[发布说明 v0.5.0-beta.1](docs/发布说明-v0.5.0-beta.1.md) · [ADR-0007](docs/adr/ADR-0007-本地存储位置迁移与自定义渠道HappyWan.md)。**Beta 请安装到独立目录并使用独立 `--root` 数据目录，不要覆盖稳定版 0.4.0-m3 的安装、快捷方式或数据根；未使用真实密钥做 HappyWan 付费生成测试。**
 
 - 下载安装：[GitHub Releases](https://github.com/ykonizuka/infinite-canvas-desktop/releases)
 - 本次更新说明：[发布说明 v0.4.0-m3](docs/发布说明-v0.4.0-m3.md) · [CHANGELOG](CHANGELOG.md)

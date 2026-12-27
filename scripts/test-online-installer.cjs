@@ -7,9 +7,10 @@ const crypto = require("node:crypto");
 const { spawnSync, spawn } = require("node:child_process");
 const DESKTOP = path.resolve(__dirname, "..");
 const { _electron: electron } = require(path.join(DESKTOP, "node_modules", "playwright-core"));
-const OUT = path.join(DESKTOP, "artifacts", "v11-m3-online-installer-test.json");
-const VERSION = "0.4.0-m3"; const INSTALL_DIR = path.join(DESKTOP, ".work", "public-install-test"); const ROOT = path.join(DESKTOP, ".work", "public-fresh-root"); const PORT = 17812;
-const payload = path.join(DESKTOP, "dist-release", `InfiniteCanvas-${VERSION}-x64-payload.zip`); const installer = path.join(DESKTOP, "dist-release", `InfiniteCanvas-Setup-Online-${VERSION}.exe`);
+const BETA = process.argv.includes("--beta");
+const OUT = path.join(DESKTOP, "artifacts", BETA ? "v11-m4-online-installer-beta-test.json" : "v11-m3-online-installer-test.json");
+const VERSION = BETA ? "0.5.0-beta.1" : "0.4.0-m3"; const INSTALL_DIR = path.join(DESKTOP, ".work", BETA ? "public-install-test-beta" : "public-install-test"); const ROOT = path.join(DESKTOP, ".work", BETA ? "public-fresh-root-beta" : "public-fresh-root"); const PORT = BETA ? 17814 : 17812;
+const payload = path.join(DESKTOP, BETA ? "dist-release-beta" : "dist-release", `InfiniteCanvas-${VERSION}-x64-payload.zip`); const installer = path.join(DESKTOP, BETA ? "dist-release-beta" : "dist-release", `InfiniteCanvas-Setup-Online-${VERSION}.exe`);
 const report = { startedAt: new Date().toISOString(), checks: {}, errors: {} };
 const logFile = path.join(process.env.TEMP || "", `InfiniteCanvas-online-install-${VERSION}.log`);
 function runAsync(cmd, args, env, timeout = 300000) { return new Promise((resolve, reject) => { const c = spawn(cmd, args, { env, windowsHide: true, stdio: "ignore" }); const t = setTimeout(() => { try { c.kill(); } catch { /* ignore */ } reject(new Error("installer process timed out")); }, timeout); c.once("error", (e) => { clearTimeout(t); reject(e); }); c.once("exit", (code) => { clearTimeout(t); resolve({ status: code }); }); }); }
@@ -26,7 +27,7 @@ function runAsync(cmd, args, env, timeout = 300000) { return new Promise((resolv
         const inst = await runAsync(installer, ["/silent", `--install-dir=${INSTALL_DIR}`], env, 300000);
         report.installer = { exitCode: inst.status, downloadRequests: served, installDir: INSTALL_DIR };
         report.logTail = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").slice(-1200) : "";
-        report.checks.installerSucceeded = inst.status === 0 && fs.existsSync(path.join(INSTALL_DIR, "InfiniteCanvas.exe")) && fs.existsSync(path.join(INSTALL_DIR, "resources/app/public-staging/resources/core/core.json"));
+        report.checks.installerSucceeded = inst.status === 0 && fs.existsSync(path.join(INSTALL_DIR, "InfiniteCanvas.exe")) && fs.existsSync(path.join(INSTALL_DIR, "resources/app", BETA ? "public-staging-beta" : "public-staging", "resources/core/core.json"));
         report.checks.installerFetchedFromLocalHttp = served >= 1;
         report.checks.installerLogHasShaVerification = /DOWNLOAD_OK bytes=\d+ sha256=[a-f0-9]{64} verified=True/.test(report.logTail);
         report.installedAppBytes = fs.existsSync(INSTALL_DIR) ? (function size(d) { let n = 0; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isSymbolicLink()) continue; n += e.isDirectory() ? size(p) : fs.statSync(p).size; } return n; })(INSTALL_DIR) : 0;
@@ -51,7 +52,7 @@ function runAsync(cmd, args, env, timeout = 300000) { return new Promise((resolv
         report.mcp = { serverInfo: init?.result?.serverInfo, toolCount: tools?.result?.tools?.length, stderrTail: stderr.slice(-200) };
         mcp.stdin.end(); report.mcpExit = await new Promise((resolve) => { const t = setTimeout(() => { try { mcp.kill(); } catch { /* ignore */ } resolve(-1); }, 8000); mcp.once("exit", (code) => { clearTimeout(t); resolve(code); }); });
         report.checks.freshInstallMcpReady = init?.result?.serverInfo?.name === "infinite-canvas" && (tools?.result?.tools?.length || 0) >= 13 && report.mcpExit === 0;
-        await page.screenshot({ path: path.join(DESKTOP, "artifacts", "v11-m3-public-fresh-install.png") });
+        await page.screenshot({ path: path.join(DESKTOP, "artifacts", BETA ? "v11-m4-public-fresh-install-beta.png" : "v11-m3-public-fresh-install.png") });
         await app.close();
         // failure/retry readable error: point to a missing payload; silent installer must fail with a readable log, no crash.
         const badLogBackup = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : ""; try { fs.rmSync(logFile, { force: true }); } catch { /* */ }

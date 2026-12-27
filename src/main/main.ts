@@ -7,6 +7,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { runDoctor } from "../data/verify";
 import type { BootstrapSeed } from "../data/data-service";
 import { isCoreDirComplete, readV11Manifest, runV11Mcp, runV11Window } from "./v11-runtime";
+import { defaultDesktopRoot, resolveDesktopRoot } from "./root-location";
 
 type CliOptions = {
     root?: string;
@@ -29,7 +30,7 @@ const PRELOAD_ENTRY = path.join(__dirname, "..", "preload", "preload.js");
 const DPAPI_HELPER = path.join(APP_DIR, "resources", "tools", "dpapi-helper.exe");
 
 function defaultRoot(): string {
-    return process.env.INFINITE_CANVAS_ROOT || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "InfiniteCanvas");
+    return defaultDesktopRoot();
 }
 
 function parseCli(argv: string[]): { options?: CliOptions; error?: string } {
@@ -133,11 +134,14 @@ async function main(cli: CliOptions): Promise<void> {
         app.exit(0);
         return;
     }
-    const root = path.resolve(cli.root || defaultRoot());
+    // Prerelease builds never use the stable root implicitly: without --root they use a separate beta default.
+    const betaDefaultRoot = /-beta/i.test(version) ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "InfiniteCanvasBeta") : undefined;
+    const locatedRoot = resolveDesktopRoot(cli.root, betaDefaultRoot);
+    const root = locatedRoot.root;
     const coreRoot = resolveCoreDir(root);
     const v11Manifest = readV11Manifest(coreRoot);
     if (v11Manifest) {
-        const v11Options = { appDir: APP_DIR, preloadPath: path.join(__dirname, "..", "preload", "v11-preload.js"), packaged: app.isPackaged };
+        const v11Options = { appDir: APP_DIR, preloadPath: path.join(__dirname, "..", "preload", "v11-preload.js"), packaged: app.isPackaged, updateDefaultPointer: locatedRoot.updateDefaultPointer, defaultRoot: locatedRoot.defaultRoot };
         if (cli.mcp) {
             await runV11Mcp(cli, root, v11Manifest, v11Options);
             return;

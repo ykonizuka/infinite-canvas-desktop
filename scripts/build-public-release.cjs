@@ -62,7 +62,7 @@ function packageAll() {
     const offlineSource = path.join(ROOT, "release-public", OFFLINE);
     if (!fs.existsSync(offlineSource)) throw new Error("offline public NSIS installer missing: " + OFFLINE);
     fs.copyFileSync(offlineSource, path.join(OUT, OFFLINE));
-    const installerCs = fs.readFileSync(path.join(ROOT, "scripts", "online-installer", "InfiniteCanvasOnlineInstaller.cs"), "utf8").replace("__PAYLOAD_SHA256__", payloadSha);
+    const installerCs = fs.readFileSync(path.join(ROOT, "scripts", "online-installer", "InfiniteCanvasOnlineInstaller.cs"), "utf8").replaceAll("__IC_VERSION__", VERSION).replaceAll("__IC_PRODUCT_LABEL__", "无限画布").replaceAll("__IC_UNINSTALL_KEY__", "InfiniteCanvasDesktop").replace("__PAYLOAD_SHA256__", payloadSha);
     const tempCs = path.join(ROOT, ".work", "online-installer-build.cs"); fs.writeFileSync(tempCs, installerCs, "utf8");
     const csc = ["C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe", "C:/Windows/Microsoft.NET/Framework/v4.0.30319/csc.exe"].find((p) => fs.existsSync(p)); if (!csc) throw new Error("csc.exe not found");
     const installerPath = path.join(OUT, INSTALLER);

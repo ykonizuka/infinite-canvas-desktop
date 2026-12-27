@@ -14,6 +14,9 @@ release/
 release-public/
 public-staging/
 dist-release/
+release-public-beta/
+public-staging-beta/
+dist-release-beta/
 snapshots/
 docs/灰度测试计划.md
 *.log

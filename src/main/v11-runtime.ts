@@ -7,15 +7,16 @@
  * stored only in a current-user-restricted runtime session file for the separate --mcp launcher. It is never
  * logged, exposed to renderer JavaScript, or persisted in backups/data.
  */
-import { app, BrowserWindow, ipcMain, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 export type V11Manifest = { runtime: "local-v11"; coreVersion?: string; upstreamTag?: string; upstreamCommit?: string; [key: string]: unknown };
 export type V11Cli = { uiPort?: number; background: boolean; root?: string };
-export type V11Options = { appDir: string; preloadPath: string; packaged: boolean };
+export type V11Options = { appDir: string; preloadPath: string; packaged: boolean; updateDefaultPointer?: boolean; defaultRoot?: string };
 type UpdateStatus = { state?: string; stage?: string; message?: string; bytesReceived?: number; bytesTotal?: number | null; versionId?: string; error?: { code?: string; message?: string } };
 
 const BUILTIN_PROMPT_IDS = ["banana-prompt-quicker", "davidwu-gpt-image2-prompts", "freestylefly-gpt-image-2", "awesome-gpt-image", "awesome-gpt4o-image-prompts", "youmind-gpt-image-2", "youmind-nano-banana-pro"];
@@ -157,6 +158,51 @@ function registerUpdateIpc(root: string, version: string, manifest: V11Manifest,
     ipcMain.handle("desktop:v11-restart", (event) => { if (!trusted(event)) return { ok: false }; setTimeout(() => { try { app.relaunch(); } catch { /* ignore */ } app.quit(); }, 150); return { ok: true }; });
 }
 
+type RelocationError = { code: string; message: string };
+type RelocationValidation = { ok: true; from: string; to: string; existsEmpty: boolean; plannedBytes: number; files: number; dirs: number; freeBytes: number | null; requiredBytes: number } | { ok: false; error: RelocationError };
+function registerStorageIpc(root: string, options: V11Options, serverUrl: string, getWindow: () => BrowserWindow | undefined, getServerPid: () => number | null, uiPort: number) {
+    const updaterWorkspace = process.env.IC_UPDATE_WORKSPACE || (options.packaged ? path.join(options.appDir, "resources", "updater") : options.appDir);
+    const helperPath = path.join(updaterWorkspace, "scripts", "relocate-storage.cjs");
+    const statusFile = path.join(root, "runtime", "relocation-status.json");
+    const trusted = (event: Electron.IpcMainInvokeEvent) => { const url = event.senderFrame?.url || ""; const win = getWindow(); return Boolean(win && event.sender.id === win.webContents.id && url.startsWith(serverUrl + "/")); };
+    const readStatus = () => { try { return JSON.parse(fs.readFileSync(statusFile, "utf8")) as Record<string, unknown>; } catch { return null; } };
+    const validate = (target: string): RelocationValidation => { try { const mod = require(helperPath) as { validateTarget: (root: string, target: string) => RelocationValidation }; return mod.validateTarget(root, target); } catch (e) { return { ok: false, error: { code: "HELPER_UNAVAILABLE", message: "当前安装缺少存储迁移组件，请重新安装完整版本：" + String((e as Error).message || e).slice(0, 160) } }; } };
+    ipcMain.handle("desktop:v11-storage-state", (event) => {
+        if (!trusted(event)) return { available: false, error: { code: "FORBIDDEN", message: "只能由桌面内核页面读取存储位置信息" } };
+        let files = 0, bytes = 0; try { const mod = require(helperPath) as { walk: (r: string) => { files: unknown[]; bytes: number } }; const plan = mod.walk(root); files = plan.files.length; bytes = plan.bytes; } catch { /* state still readable */ }
+        return { available: true, currentRoot: root, plannedBytes: bytes, plannedFiles: files, status: readStatus() };
+    });
+    ipcMain.handle("desktop:v11-storage-choose", async (event) => {
+        if (!trusted(event)) return { ok: false, error: { code: "FORBIDDEN", message: "只能由桌面内核页面选择存储位置" } };
+        const win = getWindow(); if (!win) return { ok: false, error: { code: "WINDOW_UNAVAILABLE", message: "桌面窗口不可用，请重试。" } };
+        try {
+            const picked = await dialog.showOpenDialog(win, { title: "选择新的存储位置（应为独立空文件夹）", buttonLabel: "选择此文件夹", defaultPath: path.dirname(root), properties: ["openDirectory", "createDirectory"] });
+            if (picked.canceled || !picked.filePaths[0]) return { ok: true, canceled: true };
+            const target = path.resolve(picked.filePaths[0]); const v = validate(target); if (!v.ok) return { ok: false, error: v.error };
+            return { ok: true, canceled: false, target };
+        } catch (e) { return { ok: false, error: { code: "DIALOG_FAILED", message: "无法打开目录选择窗口：" + String((e as Error).message || e).slice(0, 160) } }; }
+    });
+    ipcMain.handle("desktop:v11-storage-relocate", async (event, target: unknown) => {
+        if (!trusted(event)) return { ok: false, error: { code: "FORBIDDEN", message: "只能由桌面内核页面发起存储迁移" } };
+        if (typeof target !== "string") return { ok: false, error: { code: "INVALID_PATH", message: "请选择新的存储位置。" } };
+        const v = validate(target); if (!v.ok) return { ok: false, error: v.error };
+        if (!fs.existsSync(helperPath)) return { ok: false, error: { code: "HELPER_UNAVAILABLE", message: "当前安装缺少存储迁移组件，请重新安装完整版本。" } };
+        try {
+            const jobId = randomBytes(8).toString("hex"); const runtimeDir = path.join(root, "runtime"); fs.mkdirSync(runtimeDir, { recursive: true });
+            const jobFile = path.join(runtimeDir, "relocation-request.json");
+            const job = { schema: 1, id: jobId, fromRoot: root, targetRoot: v.to, defaultRoot: options.defaultRoot || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "InfiniteCanvas"), updateDefaultPointer: Boolean(options.updateDefaultPointer), mainPid: process.pid, serverPid: getServerPid(), appExe: process.execPath, appPath: app.getAppPath(), dev: !app.isPackaged, uiPort, requestedAt: new Date().toISOString() };
+            fs.writeFileSync(jobFile, JSON.stringify(job, null, 2) + "\n", "utf8");
+            const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1" }; delete env.IC_V11_DESKTOP_TOKEN; delete env.IC_BACKGROUND; delete env.IC_CORE_CANDIDATE_DIR; delete env.IC_CORE_CANDIDATE_ID; delete env.ELECTRON_NO_ATTACH_CONSOLE;
+            const child = spawn(process.execPath, [helperPath, "--job", jobFile], { cwd: path.dirname(helperPath), env, detached: true, stdio: "ignore", windowsHide: true }); child.unref();
+            log(root, "storage.relocate.requested", { jobId, toRoot: v.to, plannedBytes: v.plannedBytes, files: v.files });
+            setTimeout(() => { try { app.quit(); } catch { /* ignore */ } }, 450);
+            return { ok: true, pending: true, jobId, targetRoot: v.to };
+        } catch (e) { log(root, "storage.relocate.request.failed", { error: String((e as Error).message || e).slice(0, 200) }); return { ok: false, error: { code: "REQUEST_FAILED", message: "无法启动存储迁移：" + String((e as Error).message || e).slice(0, 160) } }; }
+    });
+    ipcMain.handle("desktop:v11-storage-status", (event) => trusted(event) ? { ok: true, status: readStatus() } : { ok: false, error: { code: "FORBIDDEN", message: "只能由桌面内核页面读取迁移状态" } });
+    ipcMain.handle("desktop:v11-storage-dismiss", (event) => { if (!trusted(event)) return { ok: false }; try { fs.rmSync(statusFile, { force: true }); } catch { /* ignore */ } return { ok: true }; });
+}
+
 export async function runV11Window(cli: V11Cli, root: string, version: string, coreRoot: string, manifest: V11Manifest, options: V11Options): Promise<void> {
     const p = paths(root); const userData = path.join(root, "v11-user-data");
     for (const d of [root, p.dataDir, p.runtimeDir, p.logsDir, userData, p.homeDir, path.join(root, "core")]) fs.mkdirSync(d, { recursive: true });
@@ -171,6 +217,7 @@ export async function runV11Window(cli: V11Cli, root: string, version: string, c
     catch (e) { log(root, "v11.server.ready.failed", { error: String((e as Error).message || e).slice(0, 200) }); app.exit(1); return; }
     let win: BrowserWindow | undefined;
     registerUpdateIpc(root, version, manifest, options, server.url, () => win);
+    registerStorageIpc(root, options, server.url, () => win, () => server.child?.pid ?? null, new URL(server.url).port ? Number(new URL(server.url).port) : portFor(cli));
     // Network-layer token injection: the renderer's JS/CSS never receives the token; navigation, fetch, SSE and asset
     // requests to our loopback server all carry it. Requests to any other origin are untouched.
     const filter = { urls: [`http://127.0.0.1:${new URL(server.url).port}/*`] };

@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [0.5.0-beta.1] - 2026-12-27
+
+> 预发布（prerelease）；稳定最新仍为 0.4.0-m3。桌面内核仍为加固 v1.1.0（local-v11），beta 壳版本不再用默认根隐式进入稳定数据。
+
+### 新增
+- **本地存储位置迁移（v1.1 UI 设置 → 本地存储）**：桌面专用卡片显示当前根、可迁移数据量与说明；「更改存储位置…」使用 Electron 原生目录选择、中文确认框、可读错误/成功状态；迁移请求持久化后退出应用，独立 helper（随包 updater）等待旧主/服务进程完全退出，复制到同卷临时目录、逐文件大小+SHA-256 校验，再原子切换目标并写 `location.json`；旧根保留作备份；失败回滚并重启旧根显示可读错误。
+- **根指针跟随**：主进程 `resolveDesktopRoot` 递归/防环跟随 `location.json`；`--root`、快捷方式、DSH `--mcp --root <旧root>`、更新与数据路径全部适用；隔离/自定义根不会改固定默认根指针；`-beta` 版本无 `--root` 时默认使用 `%LOCALAPPDATA%\InfiniteCanvasBeta`。
+- **自定义渠道手动添加模型**：新建空渠道也提供「手动添加模型」输入与「增加模型」，无需先拉取成功；提交前保留并保存 API Key 草稿（无分组则自动创建默认分组）；加入后进入正常分组视图，可选择/编辑/移除模型与调用脚本；修复 API Key 失焦创建分组时新渠道输入丢失。
+- **阿里云 HappyWan 渠道模板与内置视频脚本**：渠道列表新增「阿里云 HappyWan」模板（`https://cn-beijing.maas.qianwenaiapi.com/api/v1` + 模型 `happywan`）；`guessCapability("happywan")` 自动为 video，`defaultCallScriptId` 自动为 `happywan-video`；脚本提交 `POST .../api/v1/services/aigc/video-generation/video-synthesis`（DashScope 异步头/Bearer/指定 JSON 字段，options 映射 resolution/ratio/seconds/generateAudio），查询 `GET .../api/v1/tasks/<task_id>` 并处理 PENDING/RUNNING/SUCCEEDED（video_url/url/result.video_url）/FAILED/CANCELED/UNKNOWN，无 task_id/无视频地址给出诊断；参考素材明确报错不发送；兼容域名、`/api/v1`、完整地址及部署前缀。
+- **0.5.0-beta.1 公共 clean 资产**：`dist-release-beta/` 在线小安装器（独立「无限画布 Beta」快捷方式与 `InfiniteCanvasBeta` 卸载注册项，不覆盖正式）、payload zip、可选 runtime zip 与 manifest；预置最终加固运行时，干净空 root 离线可用。稳定版 `dist-release/` 0.4.0-m3 保持不变。
+
+### 测试与边界
+- 详见 [ADR-0007](docs/adr/ADR-0007-本地存储位置迁移与自定义渠道HappyWan.md) 与 `artifacts/v11-m4-*` 证据：隔离小根 A→B→C、非法目标、失败回滚、正式数据隔离副本 805,549,367 bytes 大迁移、安装版 beta 渠道/存储/MCP/更新、HappyWan mock 6 项测试。
+- **未做真实 HappyWan 付费生成**（不使用用户密钥做计费验证）；仅本地 mock/离线 HTTP 验证协议。Beta 不替换正式 0.4.0-m3 安装/数据；未签名、DPAPI 残余风险沿用 0.4.0-m3。
+
 ## [0.4.0-m3] - 2026-12-27
 
 > 上游内核：官方 Infinite Canvas **v1.1.0**（`local-v11`，`8f53e3604398534558bf799d9eeb67c7b6e80e0e`）。本版完成 v1.1 官方本地模式运行时加固、UI 更新入口接回、旧数据迁移收尾、Q-02/Q-03 修复与公开干净分发。
