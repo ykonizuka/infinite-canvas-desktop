@@ -49,7 +49,11 @@ function paths(root: string) {
     return { root, dataDir: path.join(root, "data-v11"), homeDir: path.join(root, "v11-home"), runtimeDir: path.join(root, "runtime"), infoFile: path.join(root, "runtime", "v11-server.json"), sessionFile: path.join(root, "runtime", "v11-session.json"), bootstrap: path.join(root, "runtime", "v11-bootstrap.json"), logsDir: path.join(root, "logs") };
 }
 function portFor(cli: V11Cli, infoPort?: number): number {
-    const raw = process.env.IC_V11_PORT || infoPort || cli.uiPort || 17395;
+    const beta = /-beta/i.test(app.getVersion());
+    const defaultPort = beta ? 17396 : 17395;
+    // Prerelease shells must never reuse the stable default 17395 from a stale info/session file.
+    const savedPort = beta && infoPort === 17395 ? undefined : infoPort;
+    const raw = process.env.IC_V11_PORT || cli.uiPort || savedPort || defaultPort;
     const port = Number(raw);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("INVALID_V11_PORT");
     return port;

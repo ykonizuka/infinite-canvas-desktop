@@ -187,7 +187,7 @@ namespace InfiniteCanvasOnline
                 string[] links = new string[] { Path.Combine(desktop, Program.ProductLabel + ".lnk"), Path.Combine(start, Program.ProductLabel + ".lnk") };
                 foreach (string lnk in links)
                 {
-                    try { object sc = Invoke(shell, "CreateShortcut", new object[] { lnk }); SetProperty(sc, "TargetPath", exe); SetProperty(sc, "WorkingDirectory", dir); SetProperty(sc, "Description", Program.ProductLabel); Invoke(sc, "Save", null); }
+                    try { object sc = Invoke(shell, "CreateShortcut", new object[] { lnk }); SetProperty(sc, "TargetPath", exe); SetProperty(sc, "WorkingDirectory", dir); SetProperty(sc, "Arguments", ""); SetProperty(sc, "Description", Program.ProductLabel); Invoke(sc, "Save", null); }
                     catch (Exception e) { Log("SHORTCUT_FAILED " + lnk + " " + e.Message); }
                 }
             }

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-/** Build the 0.5.0-beta.1 clean public beta assets without touching the 0.4.0-m3 stable release or formal installation. */
+/** Build the 0.5.0-beta.2 clean public beta assets without touching the 0.4.0-m3 stable release or formal installation. */
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync, execSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "..");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-if (VERSION !== "0.5.0-beta.1") throw new Error("beta release script expects 0.5.0-beta.1, got " + VERSION);
-const RUNTIME = path.join(ROOT, ".work", "v11-m4-build", "core");
+if (VERSION !== "0.5.0-beta.2") throw new Error("beta release script expects 0.5.0-beta.2, got " + VERSION);
+const RUNTIME = path.join(ROOT, ".work", "v11-beta2-build", "core");
 const STAGE = path.join(ROOT, "public-staging-beta"); const OUT = path.join(ROOT, "dist-release-beta"); const RELEASE_DIR = path.join(ROOT, "release-public-beta");
 const ARCHIVE = `InfiniteCanvas-${VERSION}-x64-payload.zip`; const INSTALLER = `InfiniteCanvas-Setup-Online-${VERSION}.exe`;
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -27,7 +27,7 @@ function stage() {
         `Bundled hardened v1.1.0 runtime bundle SHA-256: ${runtimeBundleSha} (core/cli/dist/index.js)`,
         "Bundled prebuilt v1.1.0 local runtime: resources/core (runtime local-v11; no npm/pnpm/network build needed on fresh install).",
         "No seed/, resources/seed, channels, personal encrypted config, old project data, logs, cookies or profiles are included.",
-        "This beta adds desktop-only storage relocation and the HappyWan async video call script / manual channel model entry.",
+        "This beta adds unlimited adaptive HappyWan polling with transient query retry, desktop-only storage relocation, manual channel model entry and the Beta default port 17396.",
         "Install with the tiny online installer, or extract the payload zip and run InfiniteCanvas.exe. To keep stable data separate, launch with --root <your beta data directory>.",
         "Third-party licenses: LICENSE.electron.txt and LICENSES.chromium.html beside the executable.", "",
     ].join("\r\n"), "utf8");
@@ -57,6 +57,6 @@ function packageAll() {
     const assets = [{ name: INSTALLER, role: "tiny online installer for 0.5.0-beta.1 (downloads beta payload, SHA-256 verifies, extracts, shortcuts)", url: base + INSTALLER }, { name: ARCHIVE, role: "public clean beta payload (Electron + hardened v1.1 Q-02/Q-03 runtime + M4 updater/relocation helper + HappyWan script; no personal data)", url: base + ARCHIVE }, { name: path.basename(runtimeZip), role: "optional prebuilt hardened v1.1 Q-02/Q-03 runtime archive", url: base + path.basename(runtimeZip) }].map((a) => { const file = path.join(OUT, a.name); return { ...a, path: `dist-release-beta/${a.name}`, bytes: fs.statSync(file).size, sha256: sha256(file) }; });
     const commit = (() => { try { return execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim(); } catch { return "unknown"; } })();
     const manifest = { version: VERSION, releaseTag: `v${VERSION}`, prerelease: true, repository: "ykonizuka/infinite-canvas-desktop", sourceCommit: commit, runtimeBundle: { path: "core/cli/dist/index.js", bytes: fs.statSync(path.join(RUNTIME, "cli", "dist", "index.js")).size, sha256: sha256(path.join(RUNTIME, "cli", "dist", "index.js")) }, defaultInstallerDownloadUrl: base + ARCHIVE, assets, publicPayloadChecks: { personalSeedIncluded: false, oldV020CoreIncluded: false, oldCanvasAgentOrProxyIncluded: false, bundledHardenedV11CoreVersion: "v1.1.0", runtimeInstallMode: "resources/core bundled; fresh empty root starts v1.1 UI offline without npm/pnpm", stableReleaseUntouched: "dist-release/ and 0.4.0-m3 remain intact; formal 0.4.0-m3 install/root/port untouched" }, generatedAt: new Date().toISOString() };
-    fs.writeFileSync(path.join(OUT, "release-manifest-0.5.0-beta.1.json"), JSON.stringify(manifest, null, 2) + "\n"); console.log(JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(path.join(OUT, "release-manifest-0.5.0-beta.2.json"), JSON.stringify(manifest, null, 2) + "\n"); console.log(JSON.stringify(manifest, null, 2));
 }
 stage(); build(); packageAll();

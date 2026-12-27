@@ -8,8 +8,8 @@ const { spawnSync, spawn } = require("node:child_process");
 const DESKTOP = path.resolve(__dirname, "..");
 const { _electron: electron } = require(path.join(DESKTOP, "node_modules", "playwright-core"));
 const BETA = process.argv.includes("--beta");
-const OUT = path.join(DESKTOP, "artifacts", BETA ? "v11-m4-online-installer-beta-test.json" : "v11-m3-online-installer-test.json");
-const VERSION = BETA ? "0.5.0-beta.1" : "0.4.0-m3"; const INSTALL_DIR = path.join(DESKTOP, ".work", BETA ? "public-install-test-beta" : "public-install-test"); const ROOT = path.join(DESKTOP, ".work", BETA ? "public-fresh-root-beta" : "public-fresh-root"); const PORT = BETA ? 17814 : 17812;
+const OUT = path.join(DESKTOP, "artifacts", BETA ? "v11-m5-online-installer-beta2-test.json" : "v11-m3-online-installer-test.json");
+const VERSION = BETA ? "0.5.0-beta.2" : "0.4.0-m3"; const INSTALL_DIR = path.join(DESKTOP, ".work", BETA ? "public-install-test-beta2" : "public-install-test"); const ROOT = path.join(DESKTOP, ".work", BETA ? "public-fresh-root-beta2" : "public-fresh-root"); const PORT = BETA ? 17815 : 17812;
 const payload = path.join(DESKTOP, BETA ? "dist-release-beta" : "dist-release", `InfiniteCanvas-${VERSION}-x64-payload.zip`); const installer = path.join(DESKTOP, BETA ? "dist-release-beta" : "dist-release", `InfiniteCanvas-Setup-Online-${VERSION}.exe`);
 const report = { startedAt: new Date().toISOString(), checks: {}, errors: {} };
 const logFile = path.join(process.env.TEMP || "", `InfiniteCanvas-online-install-${VERSION}.log`);
@@ -52,7 +52,7 @@ function runAsync(cmd, args, env, timeout = 300000) { return new Promise((resolv
         report.mcp = { serverInfo: init?.result?.serverInfo, toolCount: tools?.result?.tools?.length, stderrTail: stderr.slice(-200) };
         mcp.stdin.end(); report.mcpExit = await new Promise((resolve) => { const t = setTimeout(() => { try { mcp.kill(); } catch { /* ignore */ } resolve(-1); }, 8000); mcp.once("exit", (code) => { clearTimeout(t); resolve(code); }); });
         report.checks.freshInstallMcpReady = init?.result?.serverInfo?.name === "infinite-canvas" && (tools?.result?.tools?.length || 0) >= 13 && report.mcpExit === 0;
-        await page.screenshot({ path: path.join(DESKTOP, "artifacts", BETA ? "v11-m4-public-fresh-install-beta.png" : "v11-m3-public-fresh-install.png") });
+        await page.screenshot({ path: path.join(DESKTOP, "artifacts", BETA ? "v11-m5-public-fresh-install-beta2.png" : "v11-m3-public-fresh-install.png") });
         await app.close();
         // failure/retry readable error: point to a missing payload; silent installer must fail with a readable log, no crash.
         const badLogBackup = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : ""; try { fs.rmSync(logFile, { force: true }); } catch { /* */ }

@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { applyM4Patches } = require("./v11-m4-patches.cjs");
+const { applyBeta2Patches } = require("./v11-beta2-patches.cjs");
 
 function replaceOnce(file, anchor, replacement, label) {
     const text = fs.readFileSync(file, "utf8");
@@ -51,5 +52,6 @@ function applyV11Patches(sourceRoot, overrideDir) {
     fs.copyFileSync(path.join(overrideDir, "version-release-modal.tsx"), path.join(sourceRoot, "packages", "workbench", "src", "components", "layout", "version-release-modal.tsx"));
     fs.copyFileSync(path.join(overrideDir, "legacy-config-node.tsx"), path.join(sourceRoot, "packages", "workbench", "src", "components", "canvas", "nodes", "legacy-config-node.tsx"));
     applyM4Patches(sourceRoot, overrideDir, replaceOnce);
+    applyBeta2Patches(sourceRoot, replaceOnce);
 }
 module.exports = { applyV11Patches };

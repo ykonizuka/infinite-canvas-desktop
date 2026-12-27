@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.5.0-beta.2] - 2026-12-28
+
+> 仅预发布 Beta；稳定最新仍为 0.4.0-m3。内核仍为加固 v1.1.0（local-v11），壳版本 `0.5.0-beta.2`。
+
+### 修复
+- **异步视频轮询不再固定 5 分钟/120 次判超时**：`scripts/v11-beta2-patches.cjs` 可重复补丁官方 runtime `packages/server/src/models/tasks.ts`，移除 `attempt < 120` 与成功前定时退出；改为 `nextVideoPollDelayMs` 自适应节奏：最初 2 分钟每 2.5s，其后 <10 分钟每 5s，<30 分钟每 10s，≥30 分钟每 20s（总等待不封顶）。只有脚本显式失败→`MODEL_TASK_FAILED` 才存 failed；成功并保存媒体才 completed；取消/关闭/重启语义保留。
+- **查询临时异常不再失败或暂停**：网络断开、HTTP 500/5xx、超时、未知状态、缺失字段/临时下载失败 → 任务保持 running，只写不含密钥的 `{taskId, code, consecutiveErrors, queryCount}` 诊断日志，按 2.5→5→10→20→30s 封顶指数退避重试；`MODEL_VIDEO_CONNECTION_CHANGED`/`MODEL_LOCAL_VIDEO_CONNECTION_UNVERIFIED` 仍按需重配暂停。成功结果保存一次后立即退出，任务只提交一次 POST、成功只下载一次。
+- **旧 Beta 长任务自动续查**：restore 仅对 `paused + MODEL_TASK_PAUSED` 且有合法 remote fingerprint 的旧任务自动恢复 running 并只做 video-query，不重新 POST；不自动恢复需重配的连接暂停。
+- **Beta 默认端口 17396**：`src/main/v11-runtime.ts` `portFor` 按 `app.getVersion()` 判断 `-beta`；beta 无 `--ui-port`/`IC_V11_PORT` 默认 17396，忽略旧 info/session 中的 17395；`--mcp` 冷启动同样用 17396；稳定版默认保持 17395。Beta 无 `--root` 仍默认 `%LOCALAPPDATA%\InfiniteCanvasBeta`。安装器更新 Beta 时清空快捷方式 Arguments，独立「无限画布 Beta」/`InfiniteCanvasBeta` 不变。
+
+### 验证
+- 调度边界单测 `tests/unit/video-poll-policy.test.cjs` 通过。
+- 本地 mock + 真实 runtime 8 场景通过（`artifacts/v11-m5-beta2-polling-tests.json`）：>旧上限 156 次 GET 后成功（POST=1/下载=1）；HTTP 500/socket 断开/未知状态/缺字段期间保持 running→completed；FAILED/CANCELED/UNKNOWN/成功无 URL→failed `MODEL_TASK_FAILED` 带详情；用户取消→cancelled；重启自动继续 running 与旧 `MODEL_TASK_PAUSED`（仅 GET），connection-changed 暂停不恢复；重启前后 POST 数不变。
+- 默认真实墙钟长测（`artifacts/v11-m5-beta2-polling-long-default.json`）：405s 内上游持续 RUNNING，最终等待 **408,705ms（约 6.81 分钟）** 才 completed，106 次 GET（首段≈2.5s，中位≈5.0s），POST=1、下载=1、落盘 mp4 2,069 bytes。
+- 安装版 UI（`artifacts/v11-m5-beta2-ui-video-e2e.json`）：HappyWan mock 渠道可选→发送→界面「生成中」→「播放视频」（`<video>`=1），任务 running→completed，POST=1、下载=1、落盘 8023 bytes、0 pageerror。
+- 安装版预置旧 17395 info/session：无参数启动窗口到 17396；`--mcp` 冷启动 17396 + 13 tools（`artifacts/v11-m5-beta2-default-port.json`）。
+- 其他：beta.2 clean scan 0 命中；在线安装器本地 HTTP 9/9；渠道 UI 回归 7/7；typecheck/unit/integration/auth 结果以本轮最终日志为准。
+- 未做真实付费 HappyWan 生成；仅预发布 Beta，不触碰正式 0.4.0-m3；未 push/发布 prerelease。详见 [ADR-0008](docs/adr/ADR-0008-视频任务无固定上限轮询与Beta默认端口.md)。
+
 ## [0.5.0-beta.1] - 2026-12-27
 
 > 预发布（prerelease）；稳定最新仍为 0.4.0-m3。桌面内核仍为加固 v1.1.0（local-v11），beta 壳版本不再用默认根隐式进入稳定数据。
